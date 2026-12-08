@@ -1,7 +1,7 @@
 {
- "as_at": "2026-11-30",
- "fetched_at": "2026-12-01T18:08:18.140918+00:00",
- "headroom": 2277,
+ "as_at": "2026-12-07",
+ "fetched_at": "2026-12-08T12:25:13.124847+00:00",
+ "headroom": 2287,
  "headroom_derived": false,
  "matched_on": {
   "capacity": "Useable Operational Capacity",
@@ -9,9 +9,9 @@
  },
  "note": "Read automatically from the Ministry of Justice weekly prison estate bulletin. Population, useable operational capacity and headroom are all published in it.",
  "parser_status": "ok",
- "population": 86753,
- "published": "2026-11-30T09:47:26+00:00",
- "source_title": "Population bulletin: weekly 30 November 2026",
- "source_url": "https://assets.publishing.service.gov.uk/media/6b0d41c71467fac8f01bd8aa/PSWEBREPORT_30_November.ods",
- "useable_operational_capacity": 89030
+ "population": 86796,
+ "published": "2026-12-07T10:28:06+00:00",
+ "source_title": "Population bulletin: weekly 7 December 2026",
+ "source_url": "https://assets.publishing.service.gov.uk/media/6b1689f2b9dd7b9767123fee/prison-pop-7-dec-2026.ods",
+ "useable_operational_capacity": 89083
 }
