@@ -2,7 +2,7 @@
 import Layout from "../components/Layout.astro";
 import TexturePatterns from "../components/TexturePatterns.astro";
 import Figure from "../components/Figure.astro";
-import { renderPlot, PLOT_BASE } from "../lib/plot";
+import { renderResponsive as renderPlot, PLOT_BASE } from "../lib/plot";
 import * as Plot from "@observablehq/plot";
 import {
   DISPOSAL_SERIES,
@@ -145,6 +145,13 @@ const mix = nationalQuarter.rows.flatMap((row) =>
   }))
 );
 
+// A published correction can make one type negative in one quarter. Stacked,
+// that draws as a spike through every band to the axis, which reads as a
+// collapse in volume that never happened. The bands are drawn from zero; the
+// table under the chart keeps every count exactly as published.
+const mixCorrected = mix.filter((point) => point.count < 0);
+const mixDrawn = mix.map((point) => ({ ...point, count: Math.max(0, point.count) }));
+
 const mixPlot = renderPlot(
   {
     ...PLOT_BASE,
@@ -159,7 +166,7 @@ const mixPlot = renderPlot(
       legend: false,
     },
     marks: [
-      Plot.areaY(mix, {
+      Plot.areaY(mixDrawn, {
         x: "date",
         y: "count",
         z: "type",
@@ -356,6 +363,13 @@ const cautionAgePlot = renderPlot(
     subtitle={`National, ${firstYear} to ${latestYear}, by quarter. Basis: ${BASIS_LABELS[basis].toLowerCase()}.`}
     plot={mixPlot}
     description="Each band is one resolution type. Bands are filled with both a colour and a texture, so the six stay distinguishable in greyscale and in print."
+    notes={
+      mixCorrected.length > 0
+        ? [
+            "Where a published correction takes a resolution type below zero in a quarter, that band is drawn at zero so the stack does not spike to the axis. The numbers below keep every count as published.",
+          ]
+        : []
+    }
     legend={DISPOSAL_SERIES.map((series) => ({ type: series.type, label: series.short }))}
     legendTitle="Resolution type"
     annotationIds={[

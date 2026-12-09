@@ -234,9 +234,9 @@ annotations:
       If those provisions come into force, penalty notices for disorder and
       cannabis or khat warnings may be discontinued, and the outcomes framework
       will have to change with them.
-      The Act made no provision for community resolutions. Series shown here end
-      before that change, so they describe the framework as it has been rather
-      than as it will be.
+      The Act made no provision for community resolutions. The outcome types
+      counted here are the law as it stands, and if Part 6 is ever brought into
+      force the series will break at that point.
     source_url: https://www.gov.uk/government/statistics/crime-outcomes-in-england-and-wales-2025-to-2026/crime-outcomes-in-england-and-wales-2025-to-2026
     source_citation: >-
       Home Office (2026) Crime outcomes in England and Wales 2025 to 2026.
@@ -266,7 +266,17 @@ annotations:
     source_url_verified: true
 
   - id: counts-not-supplied
-    scope: national
+    # Scoped to the forces that carry the marker in the data, so the note is
+    # shown beside those forces rather than beside every force in every year.
+    scope:
+      - Bedfordshire
+      - British Transport Police
+      - Cumbria
+      - Dyfed-Powys
+      - Hertfordshire
+      - Leicestershire
+      - Metropolitan Police
+      - South Yorkshire
     financial_years:
       - 2014/15
     measures: all

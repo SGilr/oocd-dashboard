@@ -45,7 +45,7 @@ const payload = {
     name: force.name,
     slug: force.slug,
     noDenominator: NO_DENOMINATOR_FORCES.has(force.name),
-    notes: markersFor(force.name).map((annotation) => annotationNumber.get(annotation.id)),
+    notes: markersFor(force.name).filter((annotation) => annotation.scope !== "national").map((annotation) => annotationNumber.get(annotation.id)),
   })),
   data: forces.map((force) =>
     financialYears.map((fy) => {
@@ -104,7 +104,7 @@ const initialRows = forces
       positive: row ? value(row, basis, variant, "positive") : 0,
       assigned: row ? value(row, basis, variant, "assigned") : 0,
       spark: sparkPath(series),
-      notes: markersFor(force.name).map((annotation) => annotationNumber.get(annotation.id)!),
+      notes: markersFor(force.name).filter((annotation) => annotation.scope !== "national").map((annotation) => annotationNumber.get(annotation.id)!),
     };
   })
   .sort((a, b) => {
@@ -216,14 +216,14 @@ const measureMeta = MEASURES.find((entry) => entry.id === measure)!;
       <caption id="table-caption">
         All {forces.length} forces, ranked by {measureMeta.label.toLowerCase()} in {latestYear},
         on the basis {BASIS_LABELS[basis].toLowerCase()}, fraud included. Trend runs
-        from {financialYears[0]} to {latestYear}. Scroll the table sideways for the
-        counts behind each measure.
+        from {financialYears[0]} to {latestYear}. The notes column shows only the notes
+        specific to a force; those that apply to every force are listed under the table.
       </caption>
       <thead>
         <tr>
           <th scope="col" class="rank">Rank</th>
           <th scope="col">Force</th>
-          <th scope="col">Notes</th>
+          <th scope="col">Notes for this force</th>
           <th scope="col" class="numeric" id="measure-heading">{measureMeta.short}</th>
           <th scope="col">Trend</th>
           <th scope="col" class="numeric">Out of court resolutions</th>
@@ -500,7 +500,8 @@ const measureMeta = MEASURES.find((entry) => entry.id === measure)!;
             `${rows.length} force${rows.length === 1 ? "" : "s"}, ranked by ` +
             `${meta.label.toLowerCase()} in ${year}, on the basis ` +
             `${basis === "closed" ? "outcomes for investigations closed in the quarter" : "outcomes for offences recorded in the quarter"}, ` +
-            `fraud ${fraud === "all" ? "included" : "excluded"}.`;
+            `fraud ${fraud === "all" ? "included" : "excluded"}. ` +
+            `The notes column shows only the notes specific to a force; those that apply to every force are listed under the table.`;
         }
       }
 

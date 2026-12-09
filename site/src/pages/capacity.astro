@@ -296,18 +296,18 @@ const PARAMETERS = [
 ];
 
 const SOURCES = [
-  "Home Office (2026) <em>Crime outcomes in England and Wales 2025 to 2026</em>. Recorded offences and charge or summons volumes, year ending March 2026.",
+  "Home Office (2026) <a href='https://www.gov.uk/government/statistics/crime-outcomes-in-england-and-wales-2025-to-2026/crime-outcomes-in-england-and-wales-2025-to-2026'><em>Crime outcomes in England and Wales 2025 to 2026</em></a>. Recorded offences and charge or summons volumes, year ending March 2026.",
   "Ministry of Justice (2026) <em>Criminal justice statistics quarterly: December 2025</em>. Out of court resolutions, offenders sentenced, sentence type shares, immediate custody volumes and custody rates.",
-  "Ministry of Justice (2026) <em>Offender management statistics quarterly: January to March 2026</em>. Prison population at 30 June 2026 by custody type, sentence length band and offence group.",
-  "Ministry of Justice (2026) <em>Prison population weekly estate figures 2026</em>. Transparency data, published Mondays, read by this page through the GOV.UK Content API.",
+  "Ministry of Justice (2026) <a href='https://www.gov.uk/government/statistics/offender-management-statistics-quarterly-january-to-march-2026/offender-management-statistics-quarterly-january-to-march-2026'><em>Offender management statistics quarterly: January to March 2026</em></a>. Prison population at 30 June 2026 by custody type, sentence length band and offence group.",
+  "Ministry of Justice (2026) <a href='https://www.gov.uk/government/publications/prison-population-weekly-estate-figures-2026'><em>Prison population weekly estate figures 2026</em></a>. Transparency data, published Mondays, read by this page through the GOV.UK Content API.",
   "Ministry of Justice (2025) <em>Prison population projections 2025 to 2030, England and Wales</em>. Determinate, remand and recall paths. The model takes defendants proceeded against at court as its input and contains no out of court resolution term.",
   "Ministry of Justice (2025) <em>Sentencing Bill impact assessment</em>, 1 September. Prison places attributed to five sentencing measures, totalling 7,500 after interactions. No out of court measure is modelled.",
   "Ministry of Justice (2026) <em>Proven reoffending statistics: July to September 2024</em>. Adult proven reoffending 29.7%; 68.2% for custodial sentences under 12 months; 22.9% for 12 months or more. Rates for cautions are not separately reported in the bulletin.",
-  "House of Commons Library (2026) <em>Changes to automatic prisoner release dates in England and Wales</em>, CBP-10974. Release at the one third point for most standard determinate sentences from 1 October 2026.",
-  "National Audit Office (2024) <em>Increasing the capacity of the prison estate to meet demand</em>, HC 376. Staffing constraint at paragraph 3.8; cells out of use at paragraph 1.25.",
-  "HM Prison and Probation Service (2026) <em>Costs per place and costs per prisoner 2024-25</em>. Direct and overall resource cost per place.",
-  "Mueller-Smith, M. and Schnepel, K.T. (2021) 'Diversion in the criminal justice system', <em>Review of Economic Studies</em>, 88(2), pp. 883-936.",
-  "Agan, A., Doleac, J.L. and Harvey, A. (2023) 'Misdemeanor prosecution', <em>Quarterly Journal of Economics</em>, 138(3), pp. 1453-1505.",
+  "House of Commons Library (2026) <a href='https://commonslibrary.parliament.uk/research-briefings/cbp-10974/'><em>Changes to automatic prisoner release dates in England and Wales</em></a>, CBP-10974. Release at the one third point for most standard determinate sentences from 1 October 2026.",
+  "National Audit Office (2024) <a href='https://www.nao.org.uk/reports/increasing-the-capacity-of-the-prison-estate-to-meet-demand/'><em>Increasing the capacity of the prison estate to meet demand</em></a>, HC 376. Staffing constraint at paragraph 3.8; cells out of use at paragraph 1.25.",
+  "HM Prison and Probation Service (2026) <a href='https://www.gov.uk/government/publications/prison-performance-data-2024-to-2025'><em>Costs per place and costs per prisoner 2024-25</em></a>. Direct and overall resource cost per place.",
+  "Mueller-Smith, M. and Schnepel, K.T. (2021) 'Diversion in the criminal justice system', <em>Review of Economic Studies</em>, 88(2), pp. 883-936. doi: <a href='https://doi.org/10.1093/restud/rdaa030'>10.1093/restud/rdaa030</a>.",
+  "Agan, A., Doleac, J.L. and Harvey, A. (2023) 'Misdemeanor prosecution', <em>Quarterly Journal of Economics</em>, 138(3), pp. 1453-1505. doi: <a href='https://doi.org/10.1093/qje/qjad005'>10.1093/qje/qjad005</a>.",
   "Neyroud, P. (2018) <em>Out of court disposals managed by the police: a review of the evidence</em>. National Police Chiefs' Council.",
 ];
 
@@ -498,6 +498,16 @@ const description =
           </tbody>
         </table>
       </div>
+
+      <p class="prose">
+        The 226,300 here is the Ministry of Justice count of out of court resolutions
+        issued in calendar year 2025. It does not include Outcome 22, so it sits below
+        the 264,875 on the <a href="/">overview</a>, which is the Home Office count
+        of offences resolved out of court in 2025/26 with Outcome 22 included. Leave
+        Outcome 22 out of the Home Office figure and the two come within a few per cent
+        of each other; the rest is the difference between counting disposals and
+        counting offences, and between calendar and financial years.
+      </p>
 
       <p class="after-table">
         Two features of that cascade decide everything below. Prosecution ends in a
@@ -1413,7 +1423,8 @@ const description =
 
   .cascade__stage {
     font-weight: 600;
-    max-width: 26rem;
+    width: 44%;
+    white-space: normal;
   }
 
   .cascade__stage small {
@@ -1524,12 +1535,14 @@ const description =
     color: var(--ink-1);
   }
 
-  .unit {
+  .unit,
+  .target :global(.unit) {
+    display: block;
+    margin-top: 0.35rem;
     font-family: var(--font-ui);
     font-size: 0.85rem;
     color: var(--ink-2);
     letter-spacing: 0;
-    margin-left: 0.5rem;
   }
 
   .param { padding: 0.8rem 0; border-bottom: 1px solid var(--rule); }

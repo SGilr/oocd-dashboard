@@ -58,3 +58,29 @@ export const PLOT_BASE = {
   marginRight: 16,
   style: { fontSize: "12px", fontFamily: "inherit" },
 } as const;
+
+/**
+ * Render a chart twice: at full width, and again at a narrow width with larger
+ * type and fewer ticks for phones. CSS shows one or the other. A single wide
+ * SVG scaled down to a phone screen shrinks 12px labels to about 4px, which
+ * nobody can read; a second rendering keeps the labels at a legible size
+ * without asking the reader to scroll a chart sideways.
+ */
+export function renderResponsive(options: Plot.PlotOptions, accessible: RenderOptions): string {
+  const wide = renderPlot(options, accessible);
+  const x = (options.x ?? {}) as Record<string, unknown>;
+  const narrowX =
+    typeof x.ticks === "number" && x.ticks > 4 ? { ...x, ticks: 4 } : x;
+  const narrow = renderPlot(
+    {
+      ...options,
+      width: 480,
+      height: Math.round(((options.height as number) ?? 320) * 0.9),
+      marginLeft: Math.max((options.marginLeft as number) ?? 56, 60),
+      x: narrowX,
+      style: { ...(options.style as object), fontSize: "15px" },
+    },
+    accessible
+  );
+  return `<div class="plot-wide">${wide}</div><div class="plot-narrow">${narrow}</div>`;
+}
