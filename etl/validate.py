@@ -674,6 +674,17 @@ def check_reconciliation(tables: dict, manifest: dict, report: Report) -> None:
         "positive_total": "positive",
     }
 
+    # Which source file the extract actually read for each financial year. A
+    # bulletin figure describes one edition of that file, and the Home Office
+    # revises and republishes them, so a target has to say which edition it
+    # describes or it will drift out of agreement with the data for reasons
+    # that are not errors.
+    current_files = {
+        entry.get("financial_year"): entry.get("filename")
+        for entry in manifest.get("files", [])
+        if entry.get("kind") == "outcomes_open_data"
+    }
+
     for target in targets:
         financial_year = target["financial_year"]
         row = national.get(financial_year)
@@ -698,40 +709,101 @@ def check_reconciliation(tables: dict, manifest: dict, report: Report) -> None:
         else:
             column = f"{basis}_{variant}_{measure_keys[target['measure']]}"
             derived = row[column]
-        published = target["value"]
-        # 'published' here is the target value, whatever its kind.
+
+        value = target["value"]
         tolerance = target.get("tolerance_pct", 0.5)
-        difference_pct = (
-            abs(derived - published) / published * 100 if published else 100.0
-        )
+        difference_pct = abs(derived - value) / value * 100 if value else 100.0
+        signed_pct = (derived - value) / value * 100 if value else 100.0
+
+        describes = target.get("source_file")
+        read = current_files.get(financial_year)
+        stale = bool(describes and read and describes != read)
+
         entry = {
             "id": target["id"],
             "kind": target.get("kind", "published"),
             "financial_year": financial_year,
             "measure": target["measure"],
             "column": column,
-            "published": published,
+            "value": value,
             "derived": derived,
             "difference_pct": round(difference_pct, 3),
             "tolerance_pct": tolerance,
+            "describes_file": describes,
+            "file_read": read,
+            "stale": stale,
             "citation": target.get("citation"),
             "source_url": target.get("source_url"),
         }
-        if difference_pct > tolerance:
+
+        if not stale:
+            # The target describes the edition the extract read, so the figures
+            # must agree exactly.
+            if difference_pct > tolerance:
+                report.fail(
+                    "reconciliation",
+                    f"{target['id']} ({entry['kind']}): derived {derived:,} "
+                    f"against {value:,}, {difference_pct:.2f} per cent apart, "
+                    f"tolerance {tolerance} per cent. The target describes the "
+                    "edition that was read, so this is a disagreement about the "
+                    "same numbers.",
+                    **entry,
+                )
+            else:
+                report.note(
+                    "reconciliation",
+                    f"{target['id']} ({entry['kind']}): derived {derived:,} "
+                    f"against {value:,}, {difference_pct:.2f} per cent apart",
+                    **entry,
+                )
+            continue
+
+        # The target describes an earlier edition than the one read. The figure
+        # is still evidence, but not of these numbers, so it is used as a floor
+        # rather than as an equality.
+        #
+        # On the recorded basis an outcome is counted against the quarter the
+        # offence was recorded, so a total for a year can only grow as
+        # investigations close. A later edition reporting less than an earlier
+        # one cannot be explained that way and stops the build. More is
+        # expected, and is reported with the drift so a person can see it.
+        floor_tolerance = target.get("floor_tolerance_pct", 0.5)
+        if signed_pct < -floor_tolerance:
             report.fail(
                 "reconciliation",
-                f"{target['id']}: derived {derived} against published "
-                f"{published}, {difference_pct:.2f} per cent apart, tolerance "
-                f"{tolerance} per cent",
+                f"{target['id']}: derived {derived:,} is {abs(signed_pct):.2f} "
+                f"per cent BELOW the published {value:,}. The target describes "
+                f"{describes} and the extract read {read}, so some movement is "
+                "expected, but a later edition reporting fewer outcomes than an "
+                "earlier one is not something revision explains.",
                 **entry,
             )
         else:
-            report.note(
+            report.flag(
                 "reconciliation",
-                f"{target['id']} ({entry['kind']}): derived {derived:,} against "
-                f"{published:,}, {difference_pct:.2f} per cent apart",
+                f"{target['id']}: target is stale and was used as a floor only. "
+                f"It describes {describes}; the extract read {read}. Derived "
+                f"{derived:,} against the published {value:,}, "
+                f"{signed_pct:+.2f} per cent. Read the current bulletin and "
+                "update the target to restore the exact check.",
                 **entry,
             )
+
+    current = [
+        target
+        for target in targets
+        if target.get("kind", "published") == "published"
+        and target.get("source_file")
+        and current_files.get(target["financial_year"]) == target.get("source_file")
+    ]
+    if published and not current:
+        report.flag(
+            "reconciliation",
+            "Every published target describes an earlier edition of the data "
+            "than the one read, so none of them is an exact check any more. "
+            "The build is resting on floors. Read the current bulletin and "
+            "update at least one target.",
+        )
 
 
 def check_provenance(manifest: dict, report: Report) -> None:

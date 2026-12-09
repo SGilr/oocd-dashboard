@@ -42,7 +42,7 @@
 # script rather than a missing page, so `validate.py --urls-only` will report it
 # as unknown and ask for a person to look. That is expected, not a regression.
 
-version: 11
+version: 12
 last_reviewed: 2026-10-26
 
 annotations:
@@ -352,15 +352,23 @@ annotations:
   - id: deferred-prosecution-outcomes
     scope: national
     financial_years:
+      - 2024/25
+      - 2025/26
       - 2026/27
     measures: all
     chart_marker: false
-    label: Deferred prosecutions moved from outcome 22 to outcomes 23 and 24 in April 2026
+    label: Deferred prosecutions moved from outcome 22 to outcomes 23 and 24
     text: >-
-      From April 2026 the counting rules record a child deferred prosecution as
-      outcome 23 and an adult deferred prosecution as outcome 24. Until then
-      both were recorded under outcome 22, diversionary, educational or
-      intervention activity. This dashboard counts outcomes 23 and 24 as out of
+      The counting rules record a child deferred prosecution as outcome 23 and
+      an adult deferred prosecution as outcome 24 with effect from April 2026,
+      both having previously sat under outcome 22, diversionary, educational or
+      intervention activity. The published tables do not wait for the rule.
+      When the Home Office republished the files for the years to March 2024,
+      2025 and 2026 on 22 October 2026 it added both codes across every year in
+      them, carrying counts from 2024/25. Figures here follow the tables rather
+      than the rule, because the tables are what the Home Office publishes, and
+      the check that guards against a misread column is set to 2024/25 for the
+      same reason. This dashboard counts outcomes 23 and 24 as out of
       court resolutions, so the out of court total runs on across the change,
       and charts draw outcomes 22, 23 and 24 together as one series. Outcome 22
       figures on their own from 2026/27 are not comparable with earlier years,

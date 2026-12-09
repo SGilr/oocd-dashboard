@@ -149,6 +149,13 @@ the recorded basis, so including it would have inflated that denominator by
 about 8 per cent. It carries no counts on the closed basis, which is a further
 reason to prefer that basis.
 
+Outcomes 23 and 24, child and adult deferred prosecution, are counted as out of
+court resolutions, and charts draw them with outcome 22 as a single band so the
+series runs on across the change. The counting rules introduce both from April
+2026, but the files republished on 22 October 2026 carry counts from 2024/25, so
+the check that guards against a misread column is set to the first year the
+tables carry them rather than to the first year the rules allow them.
+
 Outcome type 19, National Fraud Intelligence Bureau fraud case, does not appear
 in the year ending March 2026 file at all. The bulletin explains why: it applies
 only to fraud recorded by that bureau, which is reported separately, and the
@@ -487,6 +494,21 @@ checks are:
   different route, such as a pivot table built by hand, which catches
   implementation error but shares any misunderstanding with the extract. A build
   on live data fails without at least one target of the first kind.
+- A target names the edition of the source file it describes, because the Home
+  Office revises and republishes them. The files for the years to March 2024,
+  2025 and 2026 were all republished on 22 October 2026. Where the extract has
+  read the edition a target describes, the two must agree exactly. Where it has
+  read a later one, the target is stale and becomes a floor instead: on the
+  recorded basis an outcome is counted against the quarter the offence was
+  recorded, so a total for a year can only grow as investigations close, and a
+  later edition reporting fewer outcomes than an earlier one is not something
+  revision explains. Every run reports a stale target, because a build resting
+  on floors has no exact external check and the figures should be refreshed from
+  the current bulletin.
+- A target that covers a group of outcome types names them. The out of court set
+  grew when outcomes 23 and 24 were added to it, and a target expressed as "the
+  out of court total" would have quietly changed meaning. A figure means the
+  types it was counted from.
 
 <!-- INJECT:VALIDATION -->
 

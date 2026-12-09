@@ -10,6 +10,18 @@
 #     outside the open data tables. At least one is required before a build on
 #     live data will pass.
 #
+# A figure describes one edition of one file, so every target names the file it
+# describes in `source_file`. The Home Office revises and republishes the
+# outcomes files: the years to March 2024, 2025 and 2026 were all republished on
+# 22 October 2026. When the extract reads the edition a target describes, the
+# two must agree exactly. When it reads a later one, the target is stale and is
+# used as a floor instead: on the recorded basis an outcome is counted against
+# the quarter the offence was recorded, so a total can only grow as
+# investigations close, and a later edition reporting less is not something
+# revision explains. A stale target is reported on every run, because a build
+# resting on floors has no exact external check and the figures should be
+# refreshed from the current bulletin.
+#
 #   kind: recomputation
 #     The same source computed by a different route, for example a pivot table
 #     built by hand in Excel. This catches implementation error, which is most
@@ -25,7 +37,12 @@
 #   basis          closed or recorded
 #   fraud_variant  all or ex_fraud
 #   value          the figure
-#   tolerance_pct  permitted difference, as a percentage of the figure
+#   tolerance_pct  permitted difference, as a percentage of the figure, used
+#                  when the target describes the edition that was read
+#   floor_tolerance_pct  how far below the figure a later edition may fall
+#                  before the build stops. Default 0.5.
+#   source_file    the outcomes file the figure describes, as named in
+#                  data/manifest.json
 #   citation       Harvard reference, or how the recomputation was produced
 #   source_url     where the figure can be checked
 
@@ -36,6 +53,7 @@ targets:
     measure: charge_total
     basis: recorded
     fraud_variant: all
+    source_file: prc-outcomes-open-data-mar2026-tables-230726.xlsx
     value: 447514
     tolerance_pct: 0.01
     citation: >-
@@ -47,17 +65,24 @@ targets:
   - id: oocd-total-2025-26-recomputed
     kind: recomputation
     financial_year: 2025/26
-    measure: oocd_total
+    measure: outcome_types
+    # Named explicitly rather than taken as "the out of court total", because
+    # that set grows. Outcomes 23 and 24 joined it in October 2026, which would
+    # have silently changed what this target was comparing. A figure means the
+    # types it was counted from.
+    outcome_types: [2, 3, 6, 7, 8, 22]
     basis: recorded
     fraud_variant: all
+    source_file: prc-outcomes-open-data-mar2026-tables-230726.xlsx
     value: 240486
     tolerance_pct: 0.01
     citation: >-
       Pivot table as above, summing the three out of court rows the Home Office
       groups separately: Out-of-court (formal) 42,474, Out-of-court (informal)
       174,735, and diversionary, educational or intervention activity 23,277.
-      Their sum is exactly the six outcome types this dashboard counts, which is
-      an independent confirmation of the classification.
+      Their sum is exactly the six outcome types this dashboard counted when the
+      figure was taken, which is an independent confirmation of the
+      classification.
     source_url: https://www.gov.uk/government/statistical-data-sets/police-recorded-crime-and-outcomes-open-data-tables
 
   - id: charge-total-2025-26-published
@@ -66,6 +91,7 @@ targets:
     measure: charge_total
     basis: recorded
     fraud_variant: all
+    source_file: prc-outcomes-open-data-mar2026-tables-230726.xlsx
     value: 447514
     tolerance_pct: 0.01
     citation: >-
@@ -85,6 +111,7 @@ targets:
     outcome_types: [2, 3, 6, 7, 8]
     basis: recorded
     fraud_variant: all
+    source_file: prc-outcomes-open-data-mar2026-tables-230726.xlsx
     value: 217209
     tolerance_pct: 0.01
     citation: >-
