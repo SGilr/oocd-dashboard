@@ -97,14 +97,21 @@ OUTCOME_LABELS: dict[int, str] = {
 }
 
 # Outcome types added to the counting rules part way through the series, with
-# the first financial year in which they can carry a count. Outcomes 23 and 24
-# were introduced with effect from April 2026 (Home Office, Official crime
-# recording rules for front line officers and staff 2026/27, April update,
-# p. 25). Deferred prosecutions recorded before then sit inside outcome 22, so a
-# count under 23 or 24 in an earlier year means a column has been misread.
+# the first financial year in which they can carry a count. A count in an
+# earlier year means a column has been misread, and stops the build.
+#
+# Outcomes 23 and 24 are set to 2024/25 because that is where the published
+# tables first carry counts for them. The Official crime recording rules for
+# front line officers and staff 2026/27, April update, p. 25, introduce the two
+# codes with effect from April 2026, so the data precedes the rule. That gap is
+# real and is recorded as a note on the site rather than suppressed: the Home
+# Office republished the outcomes files for the years to March 2024, 2025 and
+# 2026 on 22 October 2026, adding both codes across the whole cross product,
+# with counts from 2024/25. Setting the constraint to 2026/27 would reject what
+# the Home Office actually publishes.
 OUTCOME_FIRST_YEAR: dict[int, str] = {
-    23: "2026/27",
-    24: "2026/27",
+    23: "2024/25",
+    24: "2024/25",
 }
 
 # Outcome type 0 is not an outcome. It counts offences that have not yet been

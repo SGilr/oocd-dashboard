@@ -8,6 +8,8 @@ right gate catches it.
 import sys
 from pathlib import Path
 
+import yaml
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from common import CANONICAL_FORCES, COUNT_BASES, OOCD_TYPES, OUTCOME_LABELS  # noqa: E402
@@ -110,7 +112,7 @@ class TestForceCoverage:
 
 class TestOutcomeTypeCoverage:
     @staticmethod
-    def _all_types(year_for_new: str = "2026/27") -> dict:
+    def _all_types(year_for_new: str = "2024/25") -> dict:
         from common import OUTCOME_FIRST_YEAR
 
         return {
@@ -124,22 +126,31 @@ class TestOutcomeTypeCoverage:
         assert report.failures == []
 
     def test_deferred_prosecution_types_are_not_flagged_before_they_exist(self):
-        # Data ending in 2025/26 cannot contain outcomes 23 or 24, so their
+        # Data ending in 2023/24 cannot contain outcomes 23 or 24, so their
         # absence is expected and must not raise a flag on every refresh.
-        years = {str(t): ["2025/26"] for t in OUTCOME_LABELS if t not in (23, 24)}
+        years = {str(t): ["2023/24"] for t in OUTCOME_LABELS if t not in (23, 24)}
         report = Report()
         check_outcome_type_coverage({"outcome_type_years": years}, report)
         assert report.failures == []
         flagged = [f for f in report.flags if f["check"] == "outcome_type_coverage"]
         assert not any("23" in str(f.get("missing")) for f in flagged)
 
-    def test_deferred_prosecution_counts_before_april_2026_fail(self):
-        # A count under 23 or 24 before the types existed means a column has
-        # been misread.
-        years = self._all_types(year_for_new="2025/26")
+    def test_deferred_prosecution_counts_before_their_first_year_fail(self):
+        # A count under 23 or 24 before the published tables carry them means a
+        # column has been misread. The boundary follows the data, which carries
+        # them from 2024/25, not the counting rules, which introduce them from
+        # April 2026.
+        years = self._all_types(year_for_new="2023/24")
         report = Report()
         check_outcome_type_coverage({"outcome_type_years": years}, report)
-        assert any("before 2026/27" in f["detail"] for f in report.failures)
+        assert any("before 2024/25" in f["detail"] for f in report.failures)
+
+    def test_deferred_prosecution_counts_in_2024_25_are_accepted(self):
+        # The 22 October 2026 republication put them there.
+        years = self._all_types(year_for_new="2024/25")
+        report = Report()
+        check_outcome_type_coverage({"outcome_type_years": years}, report)
+        assert report.failures == []
 
     def test_a_missing_outcome_type_fails(self):
         years = {str(t): ["2020/21"] for t in OUTCOME_LABELS if t != 7}
@@ -271,3 +282,106 @@ class TestFraudCorrections:
         report = Report()
         check_totals_reconcile(tables_from([row]), report)
         assert report.failures
+
+
+class TestVintageAwareReconciliation:
+    """A bulletin figure describes one edition of one file.
+
+    The Home Office revises and republishes the outcomes files. The targets were
+    pinned to figures from the July 2026 bulletin, on the recorded basis, for the
+    most recent year, at a hundredth of a per cent. That is the one number in the
+    dataset guaranteed to move, because on the recorded basis outcomes keep being
+    attributed back to the quarter the offence was recorded as investigations
+    close. The check failed on the 22 October 2026 republication for a reason
+    that was not an error.
+    """
+
+    @staticmethod
+    def _manifest(filename: str) -> dict:
+        return {
+            "provenance": "home_office_open_data",
+            "files": [
+                {
+                    "kind": "outcomes_open_data",
+                    "financial_year": "2025/26",
+                    "filename": filename,
+                }
+            ],
+        }
+
+    @staticmethod
+    def _tables(charge: int) -> dict:
+        row = make_row(fy="2025/26", charge=charge)
+        row.pop("q", None)
+        return tables_from([row], name="national_year")
+
+    def _run(self, tmp_path, monkeypatch, *, value, derived, describes, read,
+             floor_tolerance=None):
+        import validate as v
+
+        target = {
+            "id": "charge-2025-26",
+            "kind": "published",
+            "financial_year": "2025/26",
+            "measure": "charge_total",
+            "basis": "closed",
+            "fraud_variant": "all",
+            "value": value,
+            "tolerance_pct": 0.01,
+            "source_file": describes,
+        }
+        if floor_tolerance is not None:
+            target["floor_tolerance_pct"] = floor_tolerance
+        path = tmp_path / "reconciliation.yml"
+        path.write_text(yaml.safe_dump({"targets": [target]}), encoding="utf-8")
+        monkeypatch.setattr(v, "RECONCILIATION_PATH", path)
+
+        report = Report()
+        v.check_reconciliation(self._tables(derived), self._manifest(read), report)
+        return report
+
+    def test_same_edition_must_agree_exactly(self, tmp_path, monkeypatch):
+        report = self._run(
+            tmp_path, monkeypatch, value=447514, derived=447514,
+            describes="mar2026-230726.xlsx", read="mar2026-230726.xlsx",
+        )
+        assert report.failures == []
+
+    def test_same_edition_disagreeing_fails(self, tmp_path, monkeypatch):
+        report = self._run(
+            tmp_path, monkeypatch, value=447514, derived=486106,
+            describes="mar2026-230726.xlsx", read="mar2026-230726.xlsx",
+        )
+        assert any("same numbers" in f["detail"] for f in report.failures)
+
+    def test_a_later_edition_reporting_more_is_flagged_not_failed(self, tmp_path, monkeypatch):
+        # The 22 October 2026 republication. Outcomes accumulate on the recorded
+        # basis, so a rise is expected and must not stop the build.
+        report = self._run(
+            tmp_path, monkeypatch, value=447514, derived=486106,
+            describes="mar2026-230726.xlsx", read="mar2026-221026.xlsx",
+        )
+        assert report.failures == []
+        assert any("used as a floor" in f["detail"] for f in report.flags)
+
+    def test_a_later_edition_reporting_fewer_fails(self, tmp_path, monkeypatch):
+        # Outcomes accumulating cannot explain a fall.
+        report = self._run(
+            tmp_path, monkeypatch, value=447514, derived=400000,
+            describes="mar2026-230726.xlsx", read="mar2026-221026.xlsx",
+        )
+        assert any("BELOW the published" in f["detail"] for f in report.failures)
+
+    def test_a_trivial_fall_is_within_the_floor_tolerance(self, tmp_path, monkeypatch):
+        report = self._run(
+            tmp_path, monkeypatch, value=447514, derived=447000,
+            describes="mar2026-230726.xlsx", read="mar2026-221026.xlsx",
+        )
+        assert report.failures == []
+
+    def test_resting_only_on_floors_is_reported(self, tmp_path, monkeypatch):
+        report = self._run(
+            tmp_path, monkeypatch, value=447514, derived=486106,
+            describes="mar2026-230726.xlsx", read="mar2026-221026.xlsx",
+        )
+        assert any("resting on floors" in f["detail"] for f in report.flags)

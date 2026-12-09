@@ -31,15 +31,19 @@ class TestOutcomeClassification:
         assert OOCD_TYPES == (2, 3, 6, 7, 8, 22, 23, 24)
 
     def test_deferred_prosecution_outcomes_are_out_of_court(self):
-        # Outcomes 23 and 24 took over deferred prosecutions from outcome 22 in
-        # April 2026. Classifying them as "other" would make every force that
-        # runs a deferred prosecution scheme appear to cut its out of court
-        # resolutions in that month.
+        # Outcomes 23 and 24 took over deferred prosecutions from outcome 22.
+        # Classifying them as "other" would make every force that runs a
+        # deferred prosecution scheme appear to cut its out of court
+        # resolutions on the day the codes changed.
         from common import OUTCOME_FIRST_YEAR
 
         for outcome_type in (23, 24):
             assert classify_outcome(outcome_type) == "oocd"
-            assert OUTCOME_FIRST_YEAR[outcome_type] == "2026/27"
+            # The counting rules introduce both codes from April 2026, but the
+            # files republished on 22 October 2026 carry counts from 2024/25.
+            # The constraint follows the data, because its job is to catch a
+            # misread column, not to overrule what the Home Office publishes.
+            assert OUTCOME_FIRST_YEAR[outcome_type] == "2024/25"
 
     def test_taken_into_consideration_is_not_a_disposal(self):
         # Outcome 4 is an admission recorded alongside a prosecution. Sweeping
