@@ -1,0 +1,98 @@
+# Every offence subgroup the published outcomes files carry, and the label the
+# dashboard uses for it.
+#
+# Why this file exists. The Home Office publishes an Offence Subgroup column
+# and renames entries in it without saying so. Two spellings of one subgroup
+# become two rows in force_offence_subgroup_year and two series on a chart,
+# each covering part of the series, and nothing in the files announces the
+# change. Nor would a reader notice: a subgroup chart missing a slice looks
+# like a subgroup chart.
+#
+# So the mapping is explicit. A (group, subgroup) pair this file does not list
+# stops the build, with the pair and its row count named, rather than falling
+# into "other". Case and runs of whitespace are not meaning and are folded
+# before the lookup, so a trailing space needs no entry here.
+#
+# Each entry is   published spelling: the label used on the site.
+# Several spellings may carry one label, which merges them into one row.
+#
+# To regenerate the list, run the survey against the published files:
+#   python etl/transform.py --survey
+# or, without downloading 460 MB, run the Quarterly data refresh workflow with
+# survey_only set and read the survey in the run log.
+#
+# Last surveyed against the twelve outcomes files in the manifest, every one of
+# which carries the column, covering 2014/15 to 2025/26: 30 distinct pairs
+# across 10 offence groups.
+
+version: 1
+last_reviewed: "2026-12-09"
+
+groups:
+  "Criminal damage and arson":
+    "Arson": "Arson"
+    "Criminal damage": "Criminal damage"
+
+  "Drug offences":
+    "Possession of drugs": "Possession of drugs"
+    "Trafficking of drugs": "Trafficking of drugs"
+
+  # Wholly expired and carries no counts. See "Fraud" in docs/METHODOLOGY.md.
+  "Fraud offences to 2012/13":
+    "Fraud offences to 2012/13": "Fraud offences to 2012/13"
+
+  "Miscellaneous crimes against society":
+    # Renamed to match its offence group from 2016/17. The two spellings do not
+    # overlap in any year, so this is one subgroup published under two names and
+    # they are merged. Keeping them apart would draw one series to 2015/16 and a
+    # second from 2016/17 and invite a reader to see a break that is not there.
+    "Miscellaneous crimes": "Miscellaneous crimes against society"
+    "Miscellaneous crimes against society": "Miscellaneous crimes against society"
+
+  "Possession of weapons offences":
+    "Possession of weapons offences": "Possession of weapons offences"
+
+  "Public order offences":
+    "Public order offences": "Public order offences"
+
+  "Robbery":
+    "Robbery": "Robbery"
+
+  "Sexual offences":
+    "Other sexual offences": "Other sexual offences"
+    # Renamed from 2016/17, with no overlapping year. Merged, as above.
+    "Rape": "Rape offences"
+    "Rape offences": "Rape offences"
+
+  "Theft offences":
+    "Bicycle theft": "Bicycle theft"
+    # Burglary was recounted from 2020/21. Domestic and non-domestic describe
+    # whose building it was; residential and non-residential describe what the
+    # building is for, which is a different question, and a dwelling burgled
+    # while unoccupied falls differently under the two. All four spellings carry
+    # rows from 2020/21, so they are not two names for one thing and are not
+    # merged. The counting rules change is annotated rather than smoothed over.
+    "Domestic burglary": "Domestic burglary"
+    "Non-domestic burglary": "Non-domestic burglary"
+    "Residential burglary": "Residential burglary"
+    "Non-residential burglary": "Non-residential burglary"
+    "Other theft offences": "Other theft offences"
+    "Shoplifting": "Shoplifting"
+    "Theft from the person": "Theft from the person"
+    # Three vehicle subgroups to 2019/20 and one from 2020/21. A single
+    # "Vehicle offences" series is not the sum of the three that preceded it in
+    # any way the published tables establish, so they are kept apart and the
+    # change is annotated.
+    "Theft from a vehicle": "Theft from a vehicle"
+    "Theft of a motor vehicle": "Theft of a motor vehicle"
+    "Vehicle interference": "Vehicle interference"
+    "Vehicle offences": "Vehicle offences"
+
+  "Violence against the person":
+    # The published spelling uses a hyphen where house style uses a comma. This
+    # is the one label that is not the published spelling verbatim.
+    "Death or serious injury - unlawful driving": "Death or serious injury, unlawful driving"
+    "Homicide": "Homicide"
+    "Stalking and harassment": "Stalking and harassment"
+    "Violence with injury": "Violence with injury"
+    "Violence without injury": "Violence without injury"

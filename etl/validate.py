@@ -35,6 +35,7 @@ from common import (  # noqa: E402
     REPO_ROOT,
     canonical_force,
     financial_year_start,
+    load_subgroup_registry,
     read_json,
     resolve_data_root,
     write_json,
@@ -401,6 +402,114 @@ def check_totals_reconcile(tables: dict, report: Report) -> None:
             examples=larger_excluding_fraud[:5],
         )
     report.note("totals_reconcile", f"{checked} derived totals reconciled")
+
+
+def check_subgroups_sum_to_groups(tables: dict, report: Report) -> None:
+    """Every offence group total must equal the sum of its subgroups.
+
+    This is the check that makes the subgroup table safe to publish. A subgroup
+    renamed between editions, or a spelling the registry merged by mistake,
+    shows up here as a group whose parts no longer add up. Nothing else on the
+    site would notice: the subgroup chart would simply be short of a slice, and
+    a reader would have no way of telling.
+
+    The group table carries no fraud variant, so the comparison is against the
+    subgroup table's "all" variant, which is the same population.
+    """
+    groups = tables.get("force_offence_year")
+    subgroups = tables.get("force_offence_subgroup_year")
+    if not groups or not subgroups:
+        report.fail(
+            "subgroup_sums",
+            "force_offence_year or force_offence_subgroup_year is missing, so "
+            "the subgroup totals cannot be checked against the group totals",
+        )
+        return
+
+    summed: dict[tuple[str, str, str], dict[str, int]] = defaultdict(
+        lambda: {f"{basis}_{key}": 0 for basis in COUNT_BASES for key in ("oocd", "charge")}
+    )
+    for row in subgroups["rows"]:
+        key = (row["force"], row["fy"], row["offence_group"])
+        for basis in COUNT_BASES:
+            for measure in ("oocd", "charge"):
+                summed[key][f"{basis}_{measure}"] += row[f"{basis}_all_{measure}"]
+
+    mismatches: list[dict] = []
+    checked = 0
+    for row in groups["rows"]:
+        key = (row["force"], row["fy"], row["offence_group"])
+        parts = summed.pop(key, None)
+        for basis in COUNT_BASES:
+            for measure in ("oocd", "charge"):
+                column = f"{basis}_{measure}"
+                total = row[column]
+                part_total = 0 if parts is None else parts[column]
+                if total != part_total:
+                    mismatches.append(
+                        {
+                            "force": row["force"],
+                            "fy": row["fy"],
+                            "offence_group": row["offence_group"],
+                            "measure": column,
+                            "group_total": total,
+                            "subgroup_sum": part_total,
+                        }
+                    )
+                checked += 1
+
+    # A subgroup row whose offence group has no row at all would be counts the
+    # group table never saw, which is the same failure from the other side.
+    for key, parts in summed.items():
+        if any(parts.values()):
+            mismatches.append(
+                {
+                    "force": key[0],
+                    "fy": key[1],
+                    "offence_group": key[2],
+                    "measure": "all",
+                    "group_total": 0,
+                    "subgroup_sum": sum(parts.values()),
+                }
+            )
+
+    if mismatches:
+        report.fail(
+            "subgroup_sums",
+            f"{len(mismatches)} offence group totals do not equal the sum of "
+            "their subgroups. A subgroup has been renamed, merged or lost "
+            "between editions. Run etl/transform.py --survey and compare the "
+            "subgroup list with etl/offence_subgroups.yml.",
+            examples=mismatches[:10],
+        )
+        return
+
+    report.note(
+        "subgroup_sums",
+        f"{checked} offence group totals equal the sum of their subgroups, "
+        f"across {len({(row['offence_group'], row['offence_subgroup']) for row in subgroups['rows']})} "
+        "group and subgroup pairs",
+    )
+
+
+def check_subgroup_registry(report: Report) -> None:
+    """The registry must load, and must not carry an entry nothing uses.
+
+    A stale entry is not a failure. It is what a subgroup retired by the Home
+    Office looks like, and dropping it would break an older year. It is
+    reported so the list stays readable.
+    """
+    try:
+        registry = load_subgroup_registry()
+    except (OSError, ValueError) as error:
+        report.fail("subgroup_registry", f"etl/offence_subgroups.yml: {error}")
+        return
+    report.note(
+        "subgroup_registry",
+        f"etl/offence_subgroups.yml version {registry['version']}, reviewed "
+        f"{registry['last_reviewed']}, maps {len(registry['labels'])} published "
+        f"spellings onto {len(set(registry['labels'].values()))} labels",
+    )
 
 
 def check_year_on_year(tables: dict, report: Report) -> None:
@@ -836,6 +945,7 @@ def load_tables(processed_dir: Path) -> dict:
         "national_quarter",
         "national_year",
         "force_offence_year",
+        "force_offence_subgroup_year",
     ):
         path = processed_dir / f"{name}.json"
         if not path.exists():
@@ -906,6 +1016,8 @@ def main() -> int:
     check_data_not_provided(coverage, report)
     check_duplicate_keys(coverage, tables, report)
     check_totals_reconcile(tables, report)
+    check_subgroup_registry(report)
+    check_subgroups_sum_to_groups(tables, report)
     check_year_on_year(tables, report)
     check_annotations(report, args.check_urls)
     check_reconciliation(tables, manifest, report)

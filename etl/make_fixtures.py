@@ -66,15 +66,37 @@ CRIME_HEADERS = [
 
 # A small offence structure, enough to exercise the fraud toggle and the
 # expired code flag without generating a file too large to work with.
+# Offence groups and subgroups are spelled as the published files spell them,
+# so that every pair here has an entry in etl/offence_subgroups.yml and the
+# fixture build exercises the registry rather than a parallel vocabulary.
 OFFENCES = [
     ("008", "Violence with injury", "Violence against the person", "Violence with injury", False),
     ("105A", "Common assault", "Violence against the person", "Violence without injury", False),
+    ("019", "Rape", "Sexual offences", "Rape offences", False),
     ("049", "Theft from the person", "Theft offences", "Theft from the person", False),
     ("046", "Shoplifting", "Theft offences", "Shoplifting", False),
     ("092D", "Possession of cannabis", "Drug offences", "Possession of drugs", False),
-    ("NFIB1", "Banking and credit industry fraud", "Fraud offences", "Fraud: NFIB", False),
+    ("NFIB1", "Banking and credit industry fraud", "Fraud offences to 2012/13",
+     "Fraud offences to 2012/13", False),
     ("053", "Retired vehicle interference code", "Theft offences", "Vehicle offences", True),
 ]
+
+# Subgroups the Home Office renamed part way through the series, as the earliest
+# year each spelling appears in. The published files carry two of these and say
+# nothing about either, so the fixture carries one: a build that cannot merge
+# two spellings of one subgroup fails here rather than on live data.
+SUBGROUP_SPELLINGS: dict[str, list[tuple[int, str]]] = {
+    "Rape offences": [(0, "Rape"), (2016, "Rape offences")],
+}
+
+
+def subgroup_spelling(subgroup: str, year_start: int) -> str:
+    """The spelling the published files used for this subgroup in this year."""
+    spelling = subgroup
+    for from_year, published in SUBGROUP_SPELLINGS.get(subgroup, []):
+        if year_start >= from_year:
+            spelling = published
+    return spelling
 
 OUTCOME_GROUPS = {
     0: "Not yet assigned an outcome",
@@ -134,7 +156,7 @@ def generate_outcomes(year_start: int, rng: random.Random) -> list[list[object]]
             for code, description, group, subgroup, expired in OFFENCES:
                 if expired and year_start >= 2019:
                     continue
-                if group == "Fraud offences" and force == "British Transport Police":
+                if group.startswith("Fraud offences") and force == "British Transport Police":
                     continue
                 for outcome_type in outcome_types_for(year_start):
                     # West Yorkshire operates a restricted resolution set, so the
@@ -151,7 +173,7 @@ def generate_outcomes(year_start: int, rng: random.Random) -> list[list[object]]
                     if outcome_type == 22 and year_start < 2021:
                         # Voluntary recording: most forces record nothing.
                         base = base if rng.random() < 0.35 else 0
-                    if group == "Fraud offences":
+                    if group.startswith("Fraud offences"):
                         base = int(base * 0.3)
                     closed = int(base * scale * rng.uniform(0.7, 1.3))
                     recorded = int(closed * rng.uniform(0.6, 0.95))
@@ -195,7 +217,7 @@ def generate_outcomes(year_start: int, rng: random.Random) -> list[list[object]]
                             code,
                             description,
                             group,
-                            subgroup,
+                            subgroup_spelling(subgroup, year_start),
                             # The published flag is a lower case x, not "Yes".
                             "x" if expired else None,
                             outcome_type,
@@ -228,7 +250,7 @@ def generate_crime(year_start: int, rng: random.Random) -> list[list[object]]:
                         f"Q{quarter}",
                         force,
                         group,
-                        subgroup,
+                        subgroup_spelling(subgroup, year_start),
                         int(9000 * scale * rng.uniform(0.8, 1.2)),
                     ]
                 )

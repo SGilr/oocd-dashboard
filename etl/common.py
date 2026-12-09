@@ -630,3 +630,69 @@ def write_json_compact(path: Path, payload: object) -> None:
     with path.open("w", encoding="utf-8") as handle:
         json.dump(payload, handle, separators=(",", ":"), ensure_ascii=False)
         handle.write("\n")
+
+
+# ---------------------------------------------------------------------------
+# Offence subgroups
+# ---------------------------------------------------------------------------
+
+SUBGROUP_REGISTRY_PATH = Path(__file__).resolve().parent / "offence_subgroups.yml"
+
+
+class UnknownSubgroupError(ValueError):
+    """An offence group and subgroup pair the registry does not list."""
+
+
+def subgroup_key(value: object) -> str:
+    """The lookup form of an offence group or subgroup name.
+
+    Case and runs of whitespace are not meaning. "Shoplifting" and
+    "Shoplifting " are one subgroup published twice, and listing both in the
+    registry would tell a reader nothing. Anything beyond case and spacing is
+    a different name and has to be mapped by hand, which is the point of the
+    registry.
+    """
+    return re.sub(r"\s+", " ", text_of(value)).strip().casefold()
+
+
+def load_subgroup_registry(path: Path | None = None) -> dict:
+    """Read etl/offence_subgroups.yml.
+
+    Returns the version, the review date, and labels keyed by
+    (offence group, offence subgroup) in lookup form. Several published
+    spellings may carry the same label, which merges them into one row.
+    """
+    import yaml
+
+    source = path or SUBGROUP_REGISTRY_PATH
+    with source.open(encoding="utf-8") as handle:
+        document = yaml.safe_load(handle) or {}
+
+    groups = document.get("groups") or {}
+    if not isinstance(groups, dict) or not groups:
+        raise ValueError(f"{source} lists no offence groups")
+
+    labels: dict[tuple[str, str], str] = {}
+    for group, subgroups in groups.items():
+        if not isinstance(subgroups, dict) or not subgroups:
+            raise ValueError(f"{source}: offence group {group!r} lists no subgroups")
+        for published, label in subgroups.items():
+            if not label:
+                raise ValueError(
+                    f"{source}: {group!r} / {published!r} has no label. A pair "
+                    "with no label would leave its counts in no row at all."
+                )
+            key = (subgroup_key(group), subgroup_key(published))
+            existing = labels.get(key)
+            if existing is not None and existing != label:
+                raise ValueError(
+                    f"{source}: {group!r} / {published!r} is listed twice, as "
+                    f"{existing!r} and {label!r}."
+                )
+            labels[key] = str(label)
+
+    return {
+        "version": document.get("version"),
+        "last_reviewed": str(document.get("last_reviewed", "")),
+        "labels": labels,
+    }

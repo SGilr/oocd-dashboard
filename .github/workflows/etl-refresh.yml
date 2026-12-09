@@ -17,6 +17,11 @@ on:
         description: "Earliest financial year start to download"
         required: false
         default: "2014"
+      survey_only:
+        description: "Survey the raw files and stop, changing nothing"
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: write
@@ -27,7 +32,46 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Read every published file once and report every value the ETL has to
+  # interpret, without transforming or committing anything.
+  #
+  # The survey is the documented first step when a new year arrives, but it
+  # needs all twelve outcomes files, about 460 MB, which is a long download on
+  # a laptop and a short one on a runner. Running it here means the answer
+  # comes back from the same files the refresh reads.
+  survey:
+    if: ${{ inputs.survey_only }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install the ETL
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      - name: Fetch
+        run: python etl/fetch.py --from "${{ inputs.from_year || '2014' }}"
+
+      - name: Survey the raw files
+        run: python etl/transform.py --survey 2>&1 | tee survey.txt
+
+      - name: Upload the survey
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: offence-survey
+          path: survey.txt
+
+  # Null on a scheduled run, so the refresh is what a schedule does.
   refresh:
+    if: ${{ !inputs.survey_only }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
 

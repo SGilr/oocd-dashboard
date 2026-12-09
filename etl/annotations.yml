@@ -42,8 +42,8 @@
 # script rather than a missing page, so `validate.py --urls-only` will report it
 # as unknown and ask for a person to look. That is expected, not a regression.
 
-version: 12
-last_reviewed: 2026-10-26
+version: 13
+last_reviewed: 2026-12-09
 
 annotations:
   - id: outcome-22-recording-change
@@ -393,3 +393,45 @@ annotations:
       Home Office (2026) Official crime recording rules for front line officers
       and staff 2026/27, April update. London: Home Office, p. 25.
     source_url_verified: true
+
+  - id: offence-subgroups-restructured
+    scope: national
+    financial_years: all
+    measures: all
+    chart_marker: true
+    label: Two sets of offence subgroups changed part way through the series
+    text: >-
+      The published tables carry an offence subgroup inside each offence group,
+      and the entries in that column are not stable across the period. A survey
+      of the twelve outcomes files in the manifest finds 30 distinct group and
+      subgroup pairs, and four changes among them.
+
+      Two are renamings. "Miscellaneous crimes" becomes "Miscellaneous crimes
+      against society" from 2016/17, and "Rape" becomes "Rape offences" from
+      2016/17. Neither pair of spellings appears in the same year, so each is
+      one subgroup published under two names, and they are merged here.
+      etl/offence_subgroups.yml records both published spellings.
+
+      Two are not renamings and are not merged. Within theft offences,
+      "Domestic burglary" and "Non-domestic burglary" carry rows from 2014/15
+      and "Residential burglary" and "Non-residential burglary" from 2020/21,
+      with rows for all four in every year from 2020/21. Domestic and
+      non-domestic describe whose building it was; residential and
+      non-residential describe what the building is for, and a dwelling burgled
+      while unoccupied falls differently under the two. Also within theft
+      offences, "Theft from a vehicle", "Theft of a motor vehicle" and "Vehicle
+      interference" run to 2019/20 and a single "Vehicle offences" subgroup
+      appears from 2020/21. The published tables do not establish that the one
+      is the sum of the three, so each published subgroup is carried as
+      published. A subgroup series that starts or stops part way through the
+      period is a change of counting, not a change of behaviour.
+
+      Offence group totals are unaffected, because every subgroup sits inside
+      its group whichever name it carries, and the build fails if the subgroups
+      of any group stop adding up to it.
+    source_url: https://www.gov.uk/government/statistics/police-recorded-crime-open-data-tables/police-recorded-crime-and-outcomes-open-data-tables-user-guide
+    source_citation: >-
+      Home Office (2026) Police recorded crime and outcomes open data tables
+      user guide. London: Home Office. Subgroup entries surveyed directly from
+      the twelve outcomes files recorded in data/manifest.json.
+    source_url_verified: null
