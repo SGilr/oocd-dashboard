@@ -88,8 +88,14 @@ const MEASURED = {
    */
   cascadePopulation: 85858,
   cascadePopulationDate: "2026-06-30",
-  /** Determinate places added on the central projection path to 2029. */
-  projectedRise: 8200,
+  /**
+   * Determinate places added on the central projection path, September 2026
+   * actual (50,559) to September 2029 central (53,100), Table 1.1 of Prison
+   * Population Projections 2026 to 2031 (3 December 2026). The 2025 to 2030
+   * edition gave 8,200 on the same basis; the fall reflects the first
+   * projection to include the Sentencing Act 2026.
+   */
+  projectedRise: 2500,
 };
 
 /**
@@ -300,7 +306,7 @@ const SOURCES = [
   "Ministry of Justice (2026) <em>Criminal justice statistics quarterly: December 2025</em>. Out of court resolutions, offenders sentenced, sentence type shares, immediate custody volumes and custody rates.",
   "Ministry of Justice (2026) <a href='https://www.gov.uk/government/statistics/offender-management-statistics-quarterly-january-to-march-2026/offender-management-statistics-quarterly-january-to-march-2026'><em>Offender management statistics quarterly: January to March 2026</em></a>. Prison population at 30 June 2026 by custody type, sentence length band and offence group.",
   "Ministry of Justice (2026) <a href='https://www.gov.uk/government/publications/prison-population-weekly-estate-figures-2026'><em>Prison population weekly estate figures 2026</em></a>. Transparency data, published Mondays, read by this page through the GOV.UK Content API.",
-  "Ministry of Justice (2025) <em>Prison population projections 2025 to 2030, England and Wales</em>. Determinate, remand and recall paths. The model takes defendants proceeded against at court as its input and contains no out of court resolution term.",
+  "Ministry of Justice (2026) <em><a href='https://www.gov.uk/government/statistics/prison-population-projections-2026-2031/prison-population-projections-2026-to-2031'>Prison population projections 2026 to 2031, England and Wales</a></em>. Published 3 December 2026; the first edition to include the estimated effect of the Sentencing Act 2026. Determinate, remand and recall paths. The model takes defendants proceeded against at court as its input and contains no out of court resolution term.",
   "Ministry of Justice (2025) <em>Sentencing Bill impact assessment</em>, 1 September. Prison places attributed to five sentencing measures, totalling 7,500 after interactions. No out of court measure is modelled.",
   "Ministry of Justice (2026) <em>Proven reoffending statistics: July to September 2024</em>. Adult proven reoffending 29.7%; 68.2% for custodial sentences under 12 months; 22.9% for 12 months or more. Rates for cautions are not separately reported in the bulletin.",
   "House of Commons Library (2026) <a href='https://commonslibrary.parliament.uk/research-briefings/cbp-10974/'><em>Changes to automatic prisoner release dates in England and Wales</em></a>, CBP-10974. Release at the one third point for most standard determinate sentences from 1 October 2026.",
@@ -627,7 +633,8 @@ const description =
                 <b class="modelled" id="k-poppct">{n0(start.populationShare, 1)}%</b> of the
                 prison population <span id="k-popdate">at {seedDate(populationDate)}</span>,
                 against a projected central path that adds roughly
-                <b>{n0(MEASURED.projectedRise)}</b> determinate places by 2029.
+                <b>{n0(MEASURED.projectedRise)}</b> determinate places between September 2026
+                and September 2029.
               </p>
             </div>
             <div class="check" id="chk4">
