@@ -790,6 +790,12 @@ def survey(paths, log: list[str]) -> dict:
         "financial_years": Counter(),
         "quarters": Counter(),
         "headers": defaultdict(list),
+        # (offence group, offence subgroup) -> the financial years it appears
+        # in, with a row count. Two spellings of one subgroup would otherwise
+        # become two rows in the derived table and two series on a chart, and
+        # nothing in the files announces the change.
+        "subgroups": defaultdict(set),
+        "subgroup_rows": Counter(),
     }
 
     for path in sorted(paths):
@@ -832,6 +838,14 @@ def survey(paths, log: list[str]) -> dict:
                 name = cell(row, "force_name")
                 if canonical_force(name) is None:
                     findings["unmatched_forces"][text_of(name)] += 1
+                pair = (
+                    text_of(cell(row, "offence_group"), "Unclassified"),
+                    text_of(cell(row, "offence_subgroup"), ""),
+                )
+                findings["subgroups"][pair].add(
+                    str(cell(row, "financial_year") or "")
+                )
+                findings["subgroup_rows"][pair] += 1
 
     print("\n" + "=" * 70)
     print("SURVEY")
@@ -877,6 +891,36 @@ def survey(paths, log: list[str]) -> dict:
 
     print("\nFinancial years:", ", ".join(sorted(findings["financial_years"])))
     print("Quarters:", ", ".join(sorted(findings["quarters"])))
+
+    print("\nOffence subgroups, by offence group:")
+    print("  Every pair below needs an entry in etl/offence_subgroups.yml.")
+    print("  A pair the registry does not list stops the build.")
+    by_group: dict[str, list[tuple[str, str]]] = defaultdict(list)
+    for pair in findings["subgroups"]:
+        by_group[pair[0]].append(pair)
+    for group in sorted(by_group):
+        print(f"\n  {group}")
+        for pair in sorted(by_group[group], key=lambda item: item[1]):
+            years = sorted(year for year in findings["subgroups"][pair] if year)
+            span = (
+                f"{years[0]} to {years[-1]}"
+                if len(years) > 1
+                else (years[0] if years else "no year")
+            )
+            gaps = [
+                year
+                for year in sorted(findings["financial_years"])
+                if year and years and years[0] <= year <= years[-1] and year not in years
+            ]
+            note = f"  MISSING IN {', '.join(gaps)}" if gaps else ""
+            print(
+                f"      {pair[1]!r:48} {findings['subgroup_rows'][pair]:>9,}  "
+                f"{span}{note}"
+            )
+    print(
+        f"\n  {len(findings['subgroups'])} distinct (group, subgroup) pairs "
+        f"across {len(by_group)} groups."
+    )
 
     print("\nHeaders, where they differ between files:")
     seen = {}
