@@ -29,6 +29,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import Layout from "../components/Layout.astro";
+import { nationalYear } from "../lib/data";
 
 interface CapacityRecord {
   as_at: string | null;
@@ -74,6 +75,19 @@ const initial: CapacityRecord = existsSync(stagedPath)
   : SEED;
 
 /** The three published denominators every result is tested against. */
+// The Home Office 2025/26 out of court total on the overview, read from the
+// derived tables so the reconciliation note below follows every refresh. It is
+// pinned to 2025/26 because the Ministry of Justice figure it is compared with
+// covers calendar year 2025.
+const HO_YEAR = "2025/26";
+const hoRow = nationalYear.rows.find((row) => row.fy === HO_YEAR);
+const hoTotal = hoRow ? Number(hoRow.closed_all_oocd) : null;
+const hoDiversion = hoRow
+  ? ["22", "23", "24"].reduce((sum, t) => sum + Number(hoRow[`closed_all_t${t}`] ?? 0), 0)
+  : null;
+const hoWithoutDiversion = hoTotal !== null && hoDiversion !== null ? hoTotal - hoDiversion : null;
+const fmt = (n: number) => n.toLocaleString("en-GB");
+
 const MEASURED = {
   /** Out of court resolutions, year to December 2025. */
   oocr: 226300,
@@ -505,15 +519,18 @@ const description =
         </table>
       </div>
 
-      <p class="prose">
-        The 226,300 here is the Ministry of Justice count of out of court resolutions
-        issued in calendar year 2025. It does not include Outcome 22, so it sits below
-        the 264,875 on the <a href="/">overview</a>, which is the Home Office count
-        of offences resolved out of court in 2025/26 with Outcome 22 included. Leave
-        Outcome 22 out of the Home Office figure and the two come within a few per cent
-        of each other; the rest is the difference between counting disposals and
-        counting offences, and between calendar and financial years.
-      </p>
+      {hoTotal !== null && hoWithoutDiversion !== null && (
+        <p class="prose">
+          The 226,300 here is the Ministry of Justice count of out of court resolutions
+          issued in calendar year 2025. It leaves out Outcome 22 and the deferred
+          prosecution outcomes 23 and 24, so it sits below the {fmt(hoTotal)} on the
+          <a href="/">overview</a>, which is the Home Office count of offences resolved
+          out of court in {HO_YEAR} with all three included. Take them out of the Home
+          Office figure and it falls to {fmt(hoWithoutDiversion)}, within a few per cent
+          of the Ministry of Justice count; the rest is the difference between counting
+          disposals and counting offences, and between calendar and financial years.
+        </p>
+      )}
 
       <p class="after-table">
         Two features of that cascade decide everything below. Prosecution ends in a
