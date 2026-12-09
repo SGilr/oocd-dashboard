@@ -434,4 +434,4 @@ annotations:
       Home Office (2026) Police recorded crime and outcomes open data tables
       user guide. London: Home Office. Subgroup entries surveyed directly from
       the twelve outcomes files recorded in data/manifest.json.
-    source_url_verified: null
+    source_url_verified: true
