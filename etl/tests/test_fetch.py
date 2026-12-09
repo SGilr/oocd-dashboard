@@ -220,3 +220,27 @@ class TestForceAreaTableTitles:
             "2026</a>"
         )
         assert select_assets(discover_assets(page), from_year=2014) == []
+
+
+class TestRollingYearFiles:
+    """A year ending June, September or December overlaps the financial years."""
+
+    def test_a_year_ending_june_outcomes_file_is_passed_over(self):
+        from fetch import KIND_OTHER, _classify
+
+        kind, reason = _classify("Outcomes open data, year ending June 2026")
+        assert kind == KIND_OTHER
+        assert "rolling year ending June" in reason
+
+    def test_a_year_ending_march_outcomes_file_is_still_taken(self):
+        from fetch import KIND_OUTCOMES, _classify
+
+        kind, _ = _classify("Outcomes open data, year ending March 2026")
+        assert kind == KIND_OUTCOMES
+
+    def test_september_and_december_are_passed_over_too(self):
+        from fetch import KIND_OTHER, _classify
+
+        for month in ("September", "December"):
+            kind, _ = _classify(f"Outcomes open data, year ending {month} 2026")
+            assert kind == KIND_OTHER
