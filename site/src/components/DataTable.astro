@@ -23,9 +23,16 @@ interface Props {
   id?: string;
   /** Tighter cells, for a table with enough columns to fall off the edge. */
   wide?: boolean;
+  /**
+   * Let the text columns wrap. An offence group such as "Miscellaneous crimes
+   * against society" is 36 characters, and on one line it sets the column width
+   * for the whole table. Numbers still stay on one line, because a figure broken
+   * across two lines is not a figure.
+   */
+  wrapText?: boolean;
 }
 
-const { caption, columns, rows, id, wide = false } = Astro.props;
+const { caption, columns, rows, id, wide = false, wrapText = false } = Astro.props;
 
 // A stable id, so the build stays reproducible and two captions that share their
 // opening words still get different ids.
@@ -43,7 +50,11 @@ const captionId = `table-caption-${digest(caption)}`;
 <p class="table-caption" id={captionId}>{caption}</p>
 
 <div
-  class:list={["table-scroll", wide && "table-scroll--wide"]}
+  class:list={[
+    "table-scroll",
+    wide && "table-scroll--wide",
+    wrapText && "table-scroll--wrap",
+  ]}
   tabindex="0"
   role="region"
   aria-labelledby={captionId}

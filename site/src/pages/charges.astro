@@ -457,6 +457,7 @@ const description = `Where charging has grown since ${BASELINE}, by offence grou
     annotationIds={["offence-subgroups-restructured", "outcome-22-recording-change"]}
     table={{
       wide: true,
+      wrapText: true,
       caption: `National charges and out of court outcomes by offence group, ${BASELINE} and ${latestYear}`,
       columns: [
         { key: "group", label: "Offence group" },
@@ -537,6 +538,7 @@ const description = `Where charging has grown since ${BASELINE}, by offence grou
     annotationIds={["offence-subgroups-restructured"]}
     table={{
       wide: true,
+      wrapText: true,
       caption: `National charges and out of court outcomes by offence subgroup, ${BASELINE} and ${latestYear}`,
       columns: [
         { key: "subgroup", label: "Subgroup" },
@@ -593,6 +595,8 @@ const description = `Where charging has grown since ${BASELINE}, by offence grou
   </p>
 
   <DataTable
+    wide
+    wrapText
     id="force-table"
     caption={`${firstForce.name}. ${forceTableCaption}`}
     columns={[

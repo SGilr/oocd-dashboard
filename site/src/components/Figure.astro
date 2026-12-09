@@ -28,6 +28,8 @@ interface Props {
     rows: Record<string, string | number>[];
     /** Tighter cells, for a table with enough columns to fall off the edge. */
     wide?: boolean;
+    /** Let the text columns wrap, so a long offence name does not set the width. */
+    wrapText?: boolean;
   };
 }
 
@@ -98,6 +100,7 @@ const applied = byIds(annotationIds).sort(
       columns={table.columns}
       rows={table.rows}
       wide={table.wide}
+      wrapText={table.wrapText}
     />
   </details>
 </figure>

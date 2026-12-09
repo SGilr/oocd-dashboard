@@ -588,6 +588,14 @@ figcaption p {
   background-attachment: local, local, scroll, scroll;
 }
 
+/* Text columns wrap; numeric ones never do. One long offence name otherwise
+   sets the width of its column and pushes the last column off the edge. */
+.table-scroll--wrap th:not(.numeric),
+.table-scroll--wrap td:not(.numeric) {
+  white-space: normal;
+  min-width: 7rem;
+}
+
 /* A wide table earns tighter cells, so fewer columns fall off the edge. */
 .table-scroll--wide th,
 .table-scroll--wide td {
