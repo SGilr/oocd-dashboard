@@ -915,3 +915,17 @@ tbody tr:last-child td {
     max-height: none;
   }
 }
+
+/* One chart rendering for wide screens and one for phones; see renderResponsive. */
+.plot-narrow {
+  display: none;
+}
+
+@media (max-width: 40rem) {
+  .plot-wide {
+    display: none;
+  }
+  .plot-narrow {
+    display: block;
+  }
+}

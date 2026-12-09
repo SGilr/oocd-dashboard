@@ -41,7 +41,10 @@ const {
   table,
 } = Astro.props;
 
-const applied = byIds(annotationIds);
+// Numbered notes read in number order, wherever the caller listed them.
+const applied = byIds(annotationIds).sort(
+  (a, b) => (annotationNumber.get(a.id) ?? 0) - (annotationNumber.get(b.id) ?? 0)
+);
 ---
 
 <figure>
