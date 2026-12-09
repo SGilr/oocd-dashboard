@@ -59,6 +59,13 @@ jobs:
         id: validate
         run: python etl/validate.py --check-urls
 
+      # The pull request this run opens will not fire the Checks workflow,
+      # because GitHub does not trigger workflows for a push made with
+      # GITHUB_TOKEN. The same checks run here instead, against the refreshed
+      # data, and a failure stops the run before the pull request exists.
+      - name: Site checks against the refreshed data
+        uses: ./.github/actions/site-checks
+
       - name: Summarise the change
         if: always()
         id: summary
@@ -106,6 +113,17 @@ jobs:
             echo 'Review the manifest first. A changed URL or checksum with an'
             echo 'unchanged figure means the Home Office republished a file, and'
             echo 'that is worth understanding before merging.'
+            echo
+            echo '## Checks'
+            echo
+            echo 'This pull request carries no Checks run of its own, because'
+            echo 'GitHub does not trigger workflows for a push made with'
+            echo 'GITHUB_TOKEN. The unit tests, the extract, the validation and'
+            echo 'the site build all ran against this data in the run that'
+            echo 'opened it, and the run would have failed before opening'
+            echo 'anything had any of them failed:'
+            echo
+            echo "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
             echo 'PR_BODY'
           } >> "$GITHUB_OUTPUT"
 
