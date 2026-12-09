@@ -9,7 +9,7 @@
     "2014/15"
    ],
    "kind": "outcomes_open_data",
-   "retrieved_at": "2026-12-09T13:05:55+00:00",
+   "retrieved_at": "2026-12-09T15:09:15+00:00",
    "reused_local_copy": false,
    "section": "Outcomes open data",
    "sha256": "cf651dd5aa388e8e11ee3ffe9af76828dea270c795ec0d447ed73b6140079c12",
@@ -24,7 +24,7 @@
     "2015/16"
    ],
    "kind": "outcomes_open_data",
-   "retrieved_at": "2026-12-09T13:05:51+00:00",
+   "retrieved_at": "2026-12-09T15:09:11+00:00",
    "reused_local_copy": false,
    "section": "Outcomes open data",
    "sha256": "2ce603e1c17f902d6e58447fbedbe61d7b8c02aec4d11772b4ec522693e5f481",
@@ -39,7 +39,7 @@
     "2016/17"
    ],
    "kind": "outcomes_open_data",
-   "retrieved_at": "2026-12-09T13:05:47+00:00",
+   "retrieved_at": "2026-12-09T15:09:07+00:00",
    "reused_local_copy": false,
    "section": "Outcomes open data",
    "sha256": "b8971b23222e1aa3245229f568bd5864e4903a8a5c76cdd5744a7fe22243edca",
@@ -54,7 +54,7 @@
     "2017/18"
    ],
    "kind": "outcomes_open_data",
-   "retrieved_at": "2026-12-09T13:05:43+00:00",
+   "retrieved_at": "2026-12-09T15:09:04+00:00",
    "reused_local_copy": false,
    "section": "Outcomes open data",
    "sha256": "4b04cb277bac29ae7d9e0d178da1433d50a4d8ab6ef902a5189dff8f7833b513",
@@ -69,7 +69,7 @@
     "2018/19"
    ],
    "kind": "outcomes_open_data",
-   "retrieved_at": "2026-12-09T13:05:39+00:00",
+   "retrieved_at": "2026-12-09T15:09:01+00:00",
    "reused_local_copy": false,
    "section": "Outcomes open data",
    "sha256": "4938d7e5bd8955cae81e65f640a42b89fda180d7e72dc2455ab5a1118ceb6b0d",
@@ -84,7 +84,7 @@
     "2019/20"
    ],
    "kind": "outcomes_open_data",
-   "retrieved_at": "2026-12-09T13:05:34+00:00",
+   "retrieved_at": "2026-12-09T15:08:57+00:00",
    "reused_local_copy": false,
    "section": "Outcomes open data",
    "sha256": "e02fc76eb0c980ef357d6c5cb8a6cac555c16529360482330cb4314a4dc2e9cf",
@@ -99,7 +99,7 @@
     "2020/21"
    ],
    "kind": "outcomes_open_data",
-   "retrieved_at": "2026-12-09T13:05:29+00:00",
+   "retrieved_at": "2026-12-09T15:08:54+00:00",
    "reused_local_copy": false,
    "section": "Outcomes open data",
    "sha256": "c87feca5b7aab1ae1573fd0267e99cfd9b36b93f647cf4ccb5c2c459fa895fdf",
@@ -114,7 +114,7 @@
     "2021/22"
    ],
    "kind": "outcomes_open_data",
-   "retrieved_at": "2026-12-09T13:05:25+00:00",
+   "retrieved_at": "2026-12-09T15:08:50+00:00",
    "reused_local_copy": false,
    "section": "Outcomes open data",
    "sha256": "7536a78f8cb8416e14246cb2811253f0c3844d5d1a3fb511c4b37b4991144dbc",
@@ -129,7 +129,7 @@
     "2022/23"
    ],
    "kind": "outcomes_open_data",
-   "retrieved_at": "2026-12-09T13:05:20+00:00",
+   "retrieved_at": "2026-12-09T15:08:46+00:00",
    "reused_local_copy": false,
    "section": "Outcomes open data",
    "sha256": "590d7ecfc1ad98e445494094095f762b2cd4b2a131a0862eac484d592ddf063a",
@@ -144,7 +144,7 @@
     "2023/24"
    ],
    "kind": "outcomes_open_data",
-   "retrieved_at": "2026-12-09T13:05:17+00:00",
+   "retrieved_at": "2026-12-09T15:08:43+00:00",
    "reused_local_copy": false,
    "section": "Outcomes open data",
    "sha256": "bb1320e00ea6dd196f23f6373243bbcaa717d1b220e3e40f98760fc24544cc3a",
@@ -159,7 +159,7 @@
     "2024/25"
    ],
    "kind": "outcomes_open_data",
-   "retrieved_at": "2026-12-09T13:05:12+00:00",
+   "retrieved_at": "2026-12-09T15:08:40+00:00",
    "reused_local_copy": false,
    "section": "Outcomes open data",
    "sha256": "5ea797fcb2acf968190babff6a3f4c6f46974e451d75fbf9f46807bf825f06f5",
@@ -174,7 +174,7 @@
     "2025/26"
    ],
    "kind": "outcomes_open_data",
-   "retrieved_at": "2026-12-09T13:05:07+00:00",
+   "retrieved_at": "2026-12-09T15:08:37+00:00",
    "reused_local_copy": false,
    "section": "Outcomes open data",
    "sha256": "cb8f23484f42bc3d6441f0344d9aa0a0c2c05d8e20190ebca3b0bbb13656cbb5",
@@ -190,7 +190,7 @@
     "onwards"
    ],
    "kind": "police_force_area_crime",
-   "retrieved_at": "2026-12-09T13:05:02+00:00",
+   "retrieved_at": "2026-12-09T15:08:33+00:00",
    "reused_local_copy": false,
    "section": "Police recorded crime open data, Police force area tables",
    "sha256": "1c8f5b8718f2841c43d208c66726c69260f2f0248122d3cc741a9c678a525cd6",
@@ -199,7 +199,7 @@
    "url": "https://assets.publishing.service.gov.uk/media/6ad234c767af5c09d047971d/prc-pfa-mar2013-onwards-tables-221026.ods"
   }
  ],
- "generated_at": "2026-12-09T13:05:55+00:00",
+ "generated_at": "2026-12-09T15:09:15+00:00",
  "landing_page": "https://www.gov.uk/government/statistical-data-sets/police-recorded-crime-and-outcomes-open-data-tables",
  "licence": "Open Government Licence v3.0",
  "provenance": "home_office_open_data"
