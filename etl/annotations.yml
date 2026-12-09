@@ -106,18 +106,19 @@ annotations:
     measures:
       - rate_per_1000_recorded_crime
     chart_marker: true
-    label: British Transport Police has no resident population
+    label: British Transport Police rate is not comparable with territorial forces
     text: >-
       British Transport Police polices the railway network across England,
-      Wales and Scotland rather than a geographical area with residents. It has
-      no resident population and a distinct offence profile, so it is excluded
-      by default from measures that normalise for force size. There is also a
-      practical reason: it leaves the published police force area crime tables
-      after 2014/15, so from then on there is no recorded crime figure for it to
-      divide by. Where a measure needs a denominator the force does not have,
-      the dashboard shows "not available" rather than a zero or an invented
-      figure. It remains in the share based measures, where the denominator is
-      the force's own outcomes.
+      Wales and Scotland rather than a geographical area with residents. Its
+      offence profile differs from that of any territorial force, so its rate
+      of out of court resolution per 1,000 recorded crimes is shown but should
+      not be read as comparable with theirs. The rate became available when the
+      Home Office republished the police force area tables on 22 October 2026:
+      the edition of 23 July 2026 carried a recorded crime figure for the force
+      only to 2014/15, and the republished tables carry one for every year.
+      Where a force has no published recorded crime figure for a year, the
+      dashboard shows "not available" rather than a zero or an invented
+      figure.
     source_url: https://www.btp.police.uk/police-forces/british-transport-police/areas/about-us/about-us/
     source_citation: >-
       British Transport Police (2026) About us. London: British Transport
