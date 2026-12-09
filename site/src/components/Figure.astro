@@ -26,6 +26,8 @@ interface Props {
     caption: string;
     columns: { key: string; label: string; numeric?: boolean }[];
     rows: Record<string, string | number>[];
+    /** Tighter cells, for a table with enough columns to fall off the edge. */
+    wide?: boolean;
   };
 }
 
@@ -70,6 +72,7 @@ const applied = byIds(annotationIds).sort(
   <div class="figure__plot" set:html={plot} />
 
   {legend && <Legend items={legend} title={legendTitle ?? "Series"} />}
+  <slot name="legend" />
 
   <figcaption>
     <p>{description}</p>
@@ -90,6 +93,11 @@ const applied = byIds(annotationIds).sort(
 
   <details class="numbers">
     <summary>Show the numbers</summary>
-    <DataTable caption={table.caption} columns={table.columns} rows={table.rows} />
+    <DataTable
+      caption={table.caption}
+      columns={table.columns}
+      rows={table.rows}
+      wide={table.wide}
+    />
   </details>
 </figure>

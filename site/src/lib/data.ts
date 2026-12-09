@@ -73,6 +73,30 @@ export interface OffenceRow {
   recorded_charge: number;
 }
 
+/**
+ * One offence subgroup inside one offence group, for one force and year.
+ *
+ * The group table carries no fraud variant and this one does, because the
+ * subgroup table was added later and follows force_year's naming. A row where
+ * every count is zero is not written at all, so the table is sparse: read a
+ * missing row as zero, which is what it is.
+ */
+export interface OffenceSubgroupRow {
+  force: string;
+  slug: string;
+  fy: string;
+  offence_group: string;
+  offence_subgroup: string;
+  closed_all_oocd: number;
+  closed_all_charge: number;
+  closed_ex_fraud_oocd: number;
+  closed_ex_fraud_charge: number;
+  recorded_all_oocd: number;
+  recorded_all_charge: number;
+  recorded_ex_fraud_oocd: number;
+  recorded_ex_fraud_charge: number;
+}
+
 export interface DenominatorRow {
   force: string;
   slug: string;
@@ -110,6 +134,9 @@ export const DEFERRED_OUTCOMES_PRESENT: boolean = nationalYear.rows.some((row) =
 );
 export const nationalQuarter = load<Table<CountRow>>("national_quarter.json");
 export const forceOffenceYear = load<Table<OffenceRow>>("force_offence_year.json");
+export const forceOffenceSubgroupYear = load<Table<OffenceSubgroupRow>>(
+  "force_offence_subgroup_year.json"
+);
 export const denominators = load<Table<DenominatorRow>>("denominators.json");
 export const coverage = load<Record<string, any>>("coverage.json");
 

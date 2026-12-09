@@ -1,0 +1,13 @@
+# Redirects for the static assets served by this Worker.
+#
+# Cloudflare Workers with static assets reads a plain _redirects file from the
+# asset directory, the same way the _headers file beside it is read. Astro
+# copies everything in site/public into site/dist, which is the directory
+# wrangler.jsonc points at. One rule per line, [source] [destination] [code].
+#
+# The prison capacity page was retired in December 2026. The reasoning is in
+# docs/METHODOLOGY.md under "Prison capacity (retired December 2026)". These are
+# 301s because the page is not coming back, and links to it exist in a handover
+# document and in conference material.
+/capacity /charges 301
+/capacity/ /charges 301

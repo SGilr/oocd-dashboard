@@ -92,6 +92,25 @@ export const DISPOSAL_SERIES: SeriesStyle[] = [
   },
 ];
 
+/**
+ * The out of court types drawn as one series.
+ *
+ * /charges compares charge against out of court with the offence group as the
+ * series dimension, so it needs one mark for all eight resolution types rather
+ * than six marks for six of them. The hue is its own rather than borrowed from
+ * the six, because borrowing one would make a colour mean "community
+ * resolution" on four pages and "all out of court" on a fifth. It carries no
+ * texture: the marks it draws are dots, which are too small to hold one, and
+ * the second channel there is the mark shape.
+ */
+export const OOCD_STYLE = {
+  type: "oocd",
+  label: "Out of court resolution, all types",
+  short: "Out of court",
+  light: "#7b3fa6",
+  dark: "#b989e0",
+};
+
 /** The charge comparator is drawn in ink, not in a series hue. */
 export const CHARGE_STYLE = {
   type: 1,
