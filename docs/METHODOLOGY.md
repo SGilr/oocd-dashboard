@@ -377,6 +377,51 @@ every year, and the dashboard now shows its rate per 1,000 recorded crimes, with
 a note that the rate is not comparable with those of territorial forces. Which
 forces lack a denominator is now read from the data rather than named in code.
 
+## Offence groups and subgroups
+
+The published tables carry two levels of offence classification: an offence
+group, of which there are ten in this period, and an offence subgroup inside
+it. `force_offence_year` holds the group level and
+`force_offence_subgroup_year` holds the subgroup level, both with charge and
+out of court counts on both count bases.
+
+The subgroup column is not stable across the period. A survey of the twelve
+outcomes files recorded in `data/manifest.json` finds 30 distinct group and
+subgroup pairs and four changes among them, none of which the files announce.
+
+Two are renamings, where the old and the new spelling never appear in the same
+year: "Miscellaneous crimes" becomes "Miscellaneous crimes against society"
+from 2016/17, and "Rape" becomes "Rape offences" from 2016/17. These are one
+subgroup published under two names, and they are merged, so the series runs on
+rather than stopping and restarting beside itself.
+
+Two are changes of counting and are not merged. Within theft offences,
+"Domestic burglary" and "Non-domestic burglary" carry rows from 2014/15 and
+"Residential burglary" and "Non-residential burglary" from 2020/21, with rows
+for all four in every year from 2020/21. Domestic and non-domestic describe
+whose building it was; residential and non-residential describe what the
+building is for. Also within theft offences, "Theft from a vehicle", "Theft of
+a motor vehicle" and "Vehicle interference" run to 2019/20 and a single
+"Vehicle offences" subgroup appears from 2020/21. Nothing in the published
+tables establishes that the one is the sum of the three, so each published
+subgroup is carried as published and the change is annotated. A subgroup series
+that starts or stops part way through the period is a change of counting, not a
+change of behaviour, and reading it as the latter is the main way this table
+can mislead.
+
+Every published spelling, and the label the site uses for it, is listed in
+`etl/offence_subgroups.yml`. A group and subgroup pair that file does not list
+stops the build, with the pair and its row count named. That matters more here
+than for most columns: a subgroup quietly falling out of the mapping would show
+on a chart as a slice slightly smaller than it should be, and no reader could
+tell. Case and runs of whitespace are folded before the lookup, because neither
+is meaning; anything beyond that is a different name and has to be mapped by a
+person.
+
+To regenerate the list, run `python etl/transform.py --survey`, or run the
+Quarterly data refresh workflow with `survey_only` set, which does the same on
+a runner without a 460 MB download.
+
 ## Fraud
 
 Fraud reported to Action Fraud, Cifas and Financial Fraud UK is recorded
@@ -509,6 +554,14 @@ checks are:
   revision explains. Every run reports a stale target, because a build resting
   on floors has no exact external check and the figures should be refreshed from
   the current bulletin.
+- Every offence group total equals the sum of its subgroups, for every force,
+  financial year and count basis. This is the check that makes the subgroup
+  table safe to publish. A subgroup renamed between editions, or two spellings
+  merged by mistake, shows up here as a group whose parts no longer add up, and
+  nothing else on the site would notice.
+- The offence subgroup registry loads, and the number of published spellings
+  and labels it maps is reported on every run, so a merge nobody intended is
+  visible in the report.
 - A target that covers a group of outcome types names them. The out of court set
   grew when outcomes 23 and 24 were added to it, and a target expressed as "the
   out of court total" would have quietly changed meaning. A figure means the

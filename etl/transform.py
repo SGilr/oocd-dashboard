@@ -44,8 +44,10 @@ from common import (  # noqa: E402
     force_slug,
     normalise_financial_year,
     normalise_quarter,
+    load_subgroup_registry,
     read_json,
     resolve_data_root,
+    subgroup_key,
     text_of,
     truthy_flag,
     to_int,
@@ -244,11 +246,20 @@ def find_header_row(rows: Iterator[list[object]], required: tuple[str, ...]):
 class Aggregator:
     """Accumulates counts while streaming the raw rows."""
 
-    def __init__(self) -> None:
+    def __init__(self, subgroup_labels: dict | None = None) -> None:
         # (force, fy, quarter) -> basis -> variant -> {column: count}
         self.quarter: dict[tuple[str, str, int], dict] = {}
         # (force, fy, offence_group) -> basis -> {oocd, charge}
         self.offence: dict[tuple[str, str, str], dict] = {}
+        # (force, fy, offence_group, subgroup label)
+        #     -> basis -> variant -> {oocd, charge}
+        self.subgroup: dict[tuple[str, str, str, str], dict] = {}
+        self.subgroup_labels: dict[tuple[str, str], str] = (
+            load_subgroup_registry()["labels"]
+            if subgroup_labels is None
+            else subgroup_labels
+        )
+        self.unknown_subgroups: dict[tuple[str, str], int] = defaultdict(int)
         self.outcome_type_years: dict[int, set[str]] = defaultdict(set)
         self.unknown_forces: dict[str, int] = defaultdict(int)
         self.central_fraud_rows = 0
@@ -269,6 +280,30 @@ class Aggregator:
         self.unknown_outcome_types: dict[int, int] = defaultdict(int)
 
     @staticmethod
+    def _empty_offence_cell() -> dict:
+        return {
+            basis: {variant: {"oocd": 0, "charge": 0} for variant in FRAUD_VARIANTS}
+            for basis in COUNT_BASES
+        }
+
+    def subgroup_label(self, offence_group: str, offence_subgroup: object) -> str | None:
+        """The label the registry gives this pair, or None if it lists none.
+
+        None is recorded rather than raised so that one run reports every
+        unmapped subgroup. main() stops the build on any of them. Falling back
+        to "other" is exactly the silent drop this pipeline exists to prevent:
+        the counts would be in no row of the subgroup table and the group
+        totals would stop reconciling.
+        """
+        key = (subgroup_key(offence_group), subgroup_key(offence_subgroup))
+        label = self.subgroup_labels.get(key)
+        if label is None:
+            self.unknown_subgroups[
+                (text_of(offence_group, "Unclassified"), text_of(offence_subgroup))
+            ] += 1
+        return label
+
+    @staticmethod
     def _empty_cell() -> dict:
         return {
             basis: {
@@ -286,6 +321,7 @@ class Aggregator:
         outcome_type: int,
         counts: dict[str, int],
         fraud: bool,
+        offence_subgroup: str | None = None,
     ) -> None:
         cell = self.quarter.setdefault(
             (force, financial_year, quarter), self._empty_cell()
@@ -306,6 +342,7 @@ class Aggregator:
                         bucket["oocd"] += value
 
         if outcome_type in POSITIVE_TYPES:
+            key = "oocd" if outcome_type in OOCD_TYPES else "charge"
             offence_cell = self.offence.setdefault(
                 (force, financial_year, offence_group),
                 {basis: {"oocd": 0, "charge": 0} for basis in COUNT_BASES},
@@ -314,8 +351,19 @@ class Aggregator:
                 value = counts[basis]
                 if value == 0:
                     continue
-                key = "oocd" if outcome_type in OOCD_TYPES else "charge"
                 offence_cell[basis][key] += value
+
+            if offence_subgroup is not None:
+                subgroup_cell = self.subgroup.setdefault(
+                    (force, financial_year, offence_group, offence_subgroup),
+                    self._empty_offence_cell(),
+                )
+                for basis in COUNT_BASES:
+                    value = counts[basis]
+                    if value == 0:
+                        continue
+                    for variant in variants:
+                        subgroup_cell[basis][variant][key] += value
 
 
 def _note_negative(aggregator, path, force, financial_year, quarter, offence_code,
@@ -524,6 +572,7 @@ def _read_outcome_rows(
             outcome_type=outcome_type,
             counts=counts,
             fraud=fraud,
+            offence_subgroup=aggregator.subgroup_label(offence_group, offence_subgroup),
         )
         aggregator.rows_used += 1
 
@@ -748,12 +797,46 @@ def build_tables(aggregator: Aggregator) -> dict[str, dict]:
         )
     ]
 
+    # Offence subgroup, inside the offence group. A row where every count is
+    # zero in both bases and both fraud variants is dropped: the published
+    # tables are a dense cross product, so keeping them would add about four
+    # fifths of the file and say nothing. Dropping them cannot change a group
+    # total, and a test pins that.
+    force_offence_subgroup_year_rows = [
+        row
+        for row in (
+            {
+                "force": force,
+                "slug": force_slug(force),
+                "fy": financial_year,
+                "offence_group": offence_group,
+                "offence_subgroup": offence_subgroup,
+                **{
+                    f"{basis}_{variant}_{key}": cell[basis][variant][key]
+                    for basis in COUNT_BASES
+                    for variant in FRAUD_VARIANTS
+                    for key in ("oocd", "charge")
+                },
+            }
+            for (
+                force,
+                financial_year,
+                offence_group,
+                offence_subgroup,
+            ), cell in sorted(aggregator.subgroup.items())
+        )
+        if any(
+            value for key, value in row.items() if key.endswith(("_oocd", "_charge"))
+        )
+    ]
+
     return {
         "force_quarter": force_quarter_rows,
         "force_year": force_year_rows,
         "national_quarter": national_quarter_rows,
         "national_year": national_year_rows,
         "force_offence_year": force_offence_year_rows,
+        "force_offence_subgroup_year": force_offence_subgroup_year_rows,
     }
 
 
@@ -994,7 +1077,8 @@ def main() -> int:
         survey(outcomes_files, log)
         return 0
 
-    aggregator = Aggregator()
+    subgroup_registry = load_subgroup_registry()
+    aggregator = Aggregator(subgroup_labels=subgroup_registry["labels"])
     for path in sorted(outcomes_files):
         process_outcomes_file(path, aggregator, log)
 
@@ -1021,6 +1105,22 @@ def main() -> int:
             print(line, flush=True)
         return 1
 
+    if aggregator.unknown_subgroups:
+        line = (
+            "Offence subgroups the registry does not list. Add each to "
+            "etl/offence_subgroups.yml, giving the label the site should use, "
+            "and rerun. An unmapped subgroup would leave its counts in no row "
+            "of force_offence_subgroup_year, and the offence group totals "
+            "would stop reconciling:"
+        )
+        log.append(line)
+        print(line, flush=True)
+        for (group, subgroup), count in sorted(aggregator.unknown_subgroups.items()):
+            line = f"  {group!r} / {subgroup!r}: {count} rows"
+            log.append(line)
+            print(line, flush=True)
+        return 1
+
     tables = build_tables(aggregator)
     denominators = process_force_area_crime(sorted(crime_files), log)
 
@@ -1035,6 +1135,8 @@ def main() -> int:
         "fraud_variants": list(FRAUD_VARIANTS),
         "count_columns": list(COUNT_COLUMNS),
         "oocd_outcome_types": list(OOCD_TYPES),
+        "offence_subgroup_registry_version": subgroup_registry.get("version"),
+        "offence_subgroup_registry_reviewed": subgroup_registry.get("last_reviewed"),
         "financial_years": years,
         "outcome_labels": {str(k): v for k, v in OUTCOME_LABELS.items()},
     }
@@ -1076,6 +1178,16 @@ def main() -> int:
         "outcome_type_years": {
             str(outcome_type): sorted(years)
             for outcome_type, years in sorted(aggregator.outcome_type_years.items())
+        },
+        "offence_subgroups": {
+            group: sorted(
+                {
+                    subgroup
+                    for (_, _, seen_group, subgroup) in aggregator.subgroup
+                    if seen_group == group
+                }
+            )
+            for group in sorted({key[2] for key in aggregator.subgroup})
         },
         "forces": sorted({row["force"] for row in tables["force_year"]}),
         "financial_years": years,
