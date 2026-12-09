@@ -366,12 +366,16 @@ rather than estimated. `data/processed/denominators.json` records the omission
 and the reason in its metadata. If a verified source is added later, the measure
 can be restored without changing any other part of the pipeline.
 
-### Forces excluded from size adjusted measures
+### British Transport Police and the rate measure
 
 British Transport Police polices the railway network rather than a geographical
-area with residents. It has no resident population and a distinct offence
-profile, so it is excluded by default from the rate measure. It remains in the
-share measures, where the denominator is the force's own outcomes.
+area with residents, and its offence profile differs from that of any territorial
+force. Until the Home Office republished the police force area tables on
+22 October 2026 it had no recorded crime figure after 2014/15, so the rate
+measure could not be computed for it. The republished tables carry a figure for
+every year, and the dashboard now shows its rate per 1,000 recorded crimes, with
+a note that the rate is not comparable with those of territorial forces. Which
+forces lack a denominator is now read from the data rather than named in code.
 
 ## Fraud
 

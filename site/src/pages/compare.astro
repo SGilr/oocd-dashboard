@@ -482,9 +482,11 @@ const measureMeta = MEASURES.find((entry) => entry.id === measure)!;
 
         const summary = document.getElementById("table-summary");
         if (summary) {
-          const excluded = meta.needsDenominator
-            ? " British Transport Police is excluded from this measure, because it has no resident population and a distinct offence profile."
-            : "";
+          const missing = payload.forces.filter((f) => f.noDenominator).map((f) => f.name);
+          const excluded =
+            meta.needsDenominator && missing.length > 0
+              ? ` ${missing.join(", ")} ${missing.length === 1 ? "is" : "are"} excluded from this measure, because no recorded crime figure is published for ${missing.length === 1 ? "it" : "them"}.`
+              : "";
           const boxes = form!.querySelectorAll('input[name="type"]').length;
           const ticked = form!.querySelectorAll('input[name="type"]:checked').length;
           const subset =

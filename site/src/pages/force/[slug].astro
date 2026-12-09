@@ -286,8 +286,8 @@ const noDenominator = NO_DENOMINATOR_FORCES.has(force.name);
       </p>
       <p class="tile__note">
         {noDenominator
-          ? "Excluded from measures that normalise for force size, because the force polices the railway network rather than a resident population."
-          : `${latestYear}, against recorded crime in the force area.`}
+          ? `No recorded crime figure is published for this force for ${latestYear}, so no rate can be computed.`
+          : `${latestYear}, against the force's own recorded crime.`}
       </p>
     </div>
   </div>

@@ -121,8 +121,22 @@ export const forces: { name: string; slug: string }[] = Array.from(
   new Map(forceYear.rows.map((row) => [row.slug as string, { name: row.force as string, slug: row.slug as string }])).values()
 ).sort((a, b) => a.name.localeCompare(b.name, "en-GB"));
 
-/** Forces excluded from measures that normalise for force size. */
-export const NO_DENOMINATOR_FORCES = new Set(["British Transport Police"]);
+/**
+ * Forces with no published recorded crime figure for the latest year, so no
+ * rate can be computed for them. Read from the data rather than named: British
+ * Transport Police was listed here by hand until the force area tables
+ * republished on 22 October 2026 restored its recorded crime for every year.
+ */
+export const NO_DENOMINATOR_FORCES = new Set(
+  forces
+    .filter(
+      (force) =>
+        !denominators.rows.some(
+          (row) => row.force === force.name && row.fy === latestYear && row.recorded_crime > 0
+        )
+    )
+    .map((force) => force.name)
+);
 
 export function column(basis: Basis, variant: FraudVariant, name: string): string {
   return `${basis}_${variant}_${name}`;
