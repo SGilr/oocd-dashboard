@@ -1,0 +1,65 @@
+name: Site checks
+description: >-
+  Build the site from whatever data is in the working tree and prove it is
+  labelled for what it is, then build it again from fixtures and prove that is
+  labelled too.
+
+# Defined once and used twice, by the Checks workflow and by the quarterly
+# refresh. The refresh cannot rely on the Checks workflow: GitHub does not
+# trigger workflows for a push made with GITHUB_TOKEN, so the pull request the
+# refresh opens never fires one, and the one pull request that most needs these
+# checks was the only one not getting them. Running them here instead means the
+# refresh gates its own pull request: a failure stops the run before the pull
+# request exists, rather than leaving a red mark on one somebody might merge.
+#
+# Python and the ETL must already be installed by the caller.
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v4
+      with:
+        node-version: "22"
+        cache: npm
+        cache-dependency-path: site/package-lock.json
+
+    - name: Build the fixture data, for the second build below
+      shell: bash
+      run: |
+        python etl/make_fixtures.py
+        python etl/transform.py --data-root fixture
+        python etl/validate.py --data-root fixture
+
+    - name: Build the site from the data in the tree
+      shell: bash
+      working-directory: site
+      run: |
+        npm ci
+        npm run build
+
+    - name: Confirm that data is the published data
+      shell: bash
+      working-directory: site
+      run: |
+        node -e '
+          const info = require("./public/data/build-info.json");
+          if (info.provenance !== "home_office_open_data") {
+            throw new Error(`provenance is ${info.provenance}, expected the published files`);
+          }
+          if (info.isFixture) throw new Error("the data in the tree is marked as fixture");
+        '
+        if grep -q "These figures are not real" dist/index.html; then
+          echo "The fixture banner is on a build made from the published data." >&2
+          exit 1
+        fi
+        echo "Built from the published data, and no fixture banner."
+
+    - name: Build again from fixtures, and confirm the banner appears
+      shell: bash
+      working-directory: site
+      env:
+        OOCD_DATA_ROOT: ../data/fixture
+      run: |
+        npm run build
+        grep -q "These figures are not real" dist/index.html
+        echo "The fixture banner is present, as it must be on a fixture build."
