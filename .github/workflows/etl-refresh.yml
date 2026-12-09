@@ -134,14 +134,14 @@ jobs:
           name: validation-report
           path: data/validation-report.json
 
+      # Compared on substance, not on bytes. Every run rewrites the retrieval
+      # and generation timestamps whether or not a figure moved, and on a
+      # runner that is certain, because data/raw/ is gitignored so nothing is
+      # ever resumed. Comparing bytes opened a pull request every time, which
+      # trains a reviewer to wave through the one that matters.
       - name: Check whether anything changed
         id: changed
-        run: |
-          if git diff --quiet -- data/processed data/manifest.json etl/annotations.yml; then
-            echo "changed=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "changed=true" >> "$GITHUB_OUTPUT"
-          fi
+        run: python etl/refresh_changed.py >> "$GITHUB_OUTPUT"
 
       - name: Open a pull request
         if: steps.changed.outputs.changed == 'true'
