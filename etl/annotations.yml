@@ -362,17 +362,22 @@ annotations:
       The counting rules record a child deferred prosecution as outcome 23 and
       an adult deferred prosecution as outcome 24 with effect from April 2026,
       both having previously sat under outcome 22, diversionary, educational or
-      intervention activity. The published tables do not wait for the rule.
-      When the Home Office republished the files for the years to March 2024,
-      2025 and 2026 on 22 October 2026 it added both codes across every year in
-      them, carrying counts from 2024/25. Those early counts are small. In the
-      files published on 22 October 2026, on the default basis of
-      investigations closed in the quarter, there are none in 2024/25 and eight
-      in 2025/26, all in its final quarter; on the basis of offences recorded
-      in the year there are two and 169. Figures here follow the tables rather
-      than the rule, because the tables are what the Home Office publishes, and
-      the check that guards against a misread column is set to 2024/25 for the
-      same reason. This dashboard counts outcomes 23 and 24 as out of
+      intervention activity. When the Home Office republished the files for
+      the years to March 2024, 2025 and 2026 on 22 October 2026 it added both
+      codes to every year in them, and some counts appear before April 2026.
+      Almost all of them follow from how the second count basis works. The
+      basis of offences recorded in the quarter places an outcome against the
+      quarter the offence was recorded, whenever the outcome was assigned, so
+      an offence recorded in 2025 and given a deferred prosecution after April
+      2026 appears in 2025. That basis carries 2 such outcomes in 2024/25 and
+      169 in 2025/26. On the default basis, which places an outcome in the
+      quarter the investigation closed, there are none in 2024/25 and 8 in
+      2025/26, all closed between January and March 2026, in Avon and Somerset
+      (4), Suffolk (3) and South Yorkshire (1). Those 8 are the only outcomes
+      23 and 24 in these tables recorded as closed before the rule took effect.
+      Figures here follow the tables as published, and the check that guards
+      against a misread column accepts these codes from 2024/25 for the same
+      reason. This dashboard counts outcomes 23 and 24 as out of
       court resolutions, so the out of court total runs on across the change,
       and charts draw outcomes 22, 23 and 24 together as one series. Outcome 22
       figures on their own from 2026/27 are not comparable with earlier years,
