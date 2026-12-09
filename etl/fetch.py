@@ -123,6 +123,21 @@ NOT_THE_SERIES = (
 )
 
 
+# A rolling year that does not end in March overlaps the financial year files.
+# The first, "Outcomes open data, year ending June 2026", appeared on the page in
+# October 2026. Taking it alongside the year ending March 2026 file counted
+# July 2025 to March 2026 twice and put April to June 2026, including the first
+# deferred prosecution outcomes, into 2025/26. The validator caught it on
+# 9 December 2026. The series here is built from complete financial years, so
+# these files are passed over; the quarters they add arrive in the next year
+# ending March file.
+ROLLING_YEAR_RE = re.compile(
+    r"years?\s+ending\s+(January|February|April|May|June|July|August|September|"
+    r"October|November|December)\s+20\d{2}",
+    re.IGNORECASE,
+)
+
+
 def _classify(title: str) -> tuple[str, str]:
     """Decide what a file is from its title. Returns (kind, reason).
 
@@ -138,6 +153,12 @@ def _classify(title: str) -> tuple[str, str]:
     if USER_GUIDE_TITLE_RE.search(title):
         return KIND_USER_GUIDE, "user guide"
     if OUTCOMES_TITLE_RE.search(title):
+        rolling = ROLLING_YEAR_RE.search(title)
+        if rolling and not re.search(r"ending\s+March", title, re.IGNORECASE):
+            return KIND_OTHER, (
+                f"rolling year ending {rolling.group(1)}, overlaps the "
+                "financial year files"
+            )
         return KIND_OUTCOMES, "outcomes open data series"
     if FORCE_AREA_TITLE_RE.search(title):
         return KIND_FORCE_AREA_CRIME, "police force area crime series"
