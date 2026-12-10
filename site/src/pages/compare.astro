@@ -211,14 +211,20 @@ const measureMeta = MEASURES.find((entry) => entry.id === measure)!;
     {measureMeta.label}, {latestYear}. {measureMeta.question}
   </p>
 
-  <div class="table-scroll table-scroll--wide" tabindex="0" role="region" aria-label="Forces ranked within the selected measure">
-    <table id="compare-table">
-      <caption id="table-caption">
-        All {forces.length} forces, ranked by {measureMeta.label.toLowerCase()} in {latestYear},
-        on the basis {BASIS_LABELS[basis].toLowerCase()}, fraud included. Trend runs
-        from {financialYears[0]} to {latestYear}. The notes column shows only the notes
-        specific to a force; those that apply to every force are listed under the table.
-      </caption>
+  <p class="table-caption" id="table-caption">
+    All {forces.length} forces, ranked by {measureMeta.label.toLowerCase()} in {latestYear},
+    on the basis of {BASIS_LABELS[basis].toLowerCase()}, fraud included. Trend runs
+    from {financialYears[0]} to {latestYear}. The notes column shows only the notes
+    specific to a force; those that apply to every force are listed under the table.
+  </p>
+
+  <div
+    class="table-scroll table-scroll--wide"
+    tabindex="0"
+    role="region"
+    aria-labelledby="table-caption"
+  >
+    <table id="compare-table" aria-labelledby="table-caption">
       <thead>
         <tr>
           <th scope="col" class="rank">Rank</th>
@@ -500,7 +506,7 @@ const measureMeta = MEASURES.find((entry) => entry.id === measure)!;
         if (caption) {
           caption.textContent =
             `${rows.length} force${rows.length === 1 ? "" : "s"}, ranked by ` +
-            `${meta.label.toLowerCase()} in ${year}, on the basis ` +
+            `${meta.label.toLowerCase()} in ${year}, on the basis of ` +
             `${basis === "closed" ? "outcomes for investigations closed in the quarter" : "outcomes for offences recorded in the quarter"}, ` +
             `fraud ${fraud === "all" ? "included" : "excluded"}. ` +
             `The notes column shows only the notes specific to a force; those that apply to every force are listed under the table.`;

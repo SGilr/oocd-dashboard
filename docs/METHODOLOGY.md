@@ -504,6 +504,51 @@ reasons that have nothing to do with decision making.
 Anything that would imply effectiveness, quality or consistency of decision
 making is not on this site and should not be derived from it.
 
+## Prison capacity (retired December 2026)
+
+From August to December 2026 this site carried a page at `/capacity` which set
+out to test a claim often made for out of court resolution: that using it more
+would reduce prison demand. The page was retired on 9 December 2026 and replaced
+by `/charges`. It is recorded here rather than deleted, because what it found is
+the reason the replacement exists.
+
+The page was built backwards on purpose. Rather than assert a saving, it let a
+reader set a target in prison places and asked what volume of additional out of
+court resolution would be needed to reach it. On its default assumptions,
+removing 1,000 places from the prison population would have taken about 240,000
+additional out of court resolutions a year. The whole annual volume at the time
+was 226,300, so the answer was larger than the entire existing activity, and a
+target of 1,000 places is itself around one per cent of the population.
+
+Two of the calculator's five parameters had no published value at all, and the
+page said so on each slider. One was the share of additionally diverted cases
+whose sentence would otherwise have been immediate custody: nobody records the
+counterfactual sentence for a diverted case. The other was the reduction in
+reoffending between diversion and prosecution for comparable cases, for which no
+causal estimate exists in England and Wales, because observed differences are
+confounded by selection. A calculation with two unsourced inputs out of five is
+not a finding, and presenting it as one would have been the error the rest of
+this methodology exists to prevent.
+
+The arithmetic has a plain cause. Most prosecutions do not end in imprisonment.
+Fines are 77 per cent of sentencing, so the cases an out of court resolution
+would most plausibly take out of court are overwhelmingly cases that would not
+have occupied a prison place in the first place. Out of court resolution bears
+on court demand, which is where those cases actually land, far more than it
+bears on prison places. That is why the page that replaced it counts charges and
+court caseload rather than prison places.
+
+Sources for the figures above: out of court resolution volume, the fines share
+of sentencing and immediate custody volumes from Ministry of Justice (2026)
+*Criminal justice statistics quarterly: December 2025*; the prison population
+from Ministry of Justice (2026) *Offender management statistics quarterly,
+January to March 2026*. The 240,000 figure is arithmetic performed by the page
+itself from those inputs and its default parameters, not a published estimate.
+
+The page, its calculator, the weekly prison estate ingest at
+`etl/prison_capacity.py` and the workflow that ran it are in the repository
+history. The last commit carrying them is `c660a71`, of 9 December 2026.
+
 ## Validation
 
 The build fails rather than shipping a wrong chart. `etl/validate.py` runs after

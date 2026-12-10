@@ -2,6 +2,13 @@
 /**
  * A plain HTML table. Every chart on the site has one, reachable by keyboard
  * and exposed to screen readers rather than hidden from them.
+ *
+ * The caption is a paragraph above the scrolling box rather than a <caption>
+ * inside the table. A <caption> takes the width of the table, so on a narrow
+ * screen every table on the site showed the first few words of its caption and
+ * cut the rest off at the edge of the scroll box, where no amount of scrolling
+ * brought it back as wrapped text. Outside the box it wraps. The table keeps the
+ * same accessible name by pointing at it.
  */
 interface Column {
   key: string;
@@ -14,14 +21,45 @@ interface Props {
   columns: Column[];
   rows: Record<string, string | number>[];
   id?: string;
+  /** Tighter cells, for a table with enough columns to fall off the edge. */
+  wide?: boolean;
+  /**
+   * Let the text columns wrap. An offence group such as "Miscellaneous crimes
+   * against society" is 36 characters, and on one line it sets the column width
+   * for the whole table. Numbers still stay on one line, because a figure broken
+   * across two lines is not a figure.
+   */
+  wrapText?: boolean;
 }
 
-const { caption, columns, rows, id } = Astro.props;
+const { caption, columns, rows, id, wide = false, wrapText = false } = Astro.props;
+
+// A stable id, so the build stays reproducible and two captions that share their
+// opening words still get different ids.
+const digest = (text: string) => {
+  let hash = 2166136261;
+  for (let index = 0; index < text.length; index += 1) {
+    hash ^= text.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0).toString(36);
+};
+const captionId = `table-caption-${digest(caption)}`;
 ---
 
-<div class="table-scroll" tabindex="0" role="region" aria-label={caption}>
-  <table id={id}>
-    <caption>{caption}</caption>
+<p class="table-caption" id={captionId}>{caption}</p>
+
+<div
+  class:list={[
+    "table-scroll",
+    wide && "table-scroll--wide",
+    wrapText && "table-scroll--wrap",
+  ]}
+  tabindex="0"
+  role="region"
+  aria-labelledby={captionId}
+>
+  <table id={id} aria-labelledby={captionId}>
     <thead>
       <tr>
         {

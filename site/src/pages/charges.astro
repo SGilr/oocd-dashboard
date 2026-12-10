@@ -1,0 +1,772 @@
+---
+/**
+ * Charges and court demand.
+ *
+ * Where charging has grown since 2021/22, by offence group and offence
+ * subgroup, nationally and for each force, with out of court resolution
+ * alongside.
+ *
+ * The page is descriptive and nothing on it is causal. It says that charges for
+ * shoplifting rose by a number. It does not say what raised them, and it does
+ * not say whether any of those cases could have been resolved out of court: the
+ * published data carries no eligibility field, and a gravity assessment is a
+ * judgement made on a file rather than a column in a table. The one place that
+ * question can be answered is named in the closing note, and it is not here.
+ *
+ * 2021/22 is the baseline because it is the first year outcome 22 recording was
+ * compulsory, so it is the first year in which the out of court column means
+ * the same thing as it does now. See "Outcome 22" in docs/METHODOLOGY.md.
+ */
+import Layout from "../components/Layout.astro";
+import Figure from "../components/Figure.astro";
+import DataTable from "../components/DataTable.astro";
+import GeneralNotes from "../components/GeneralNotes.astro";
+import { renderResponsive as renderPlot, PLOT_BASE } from "../lib/plot";
+import * as Plot from "@observablehq/plot";
+import { OOCD_STYLE, CHARGE_STYLE } from "../lib/palette";
+import {
+  BASIS_LABELS,
+  financialYears,
+  forceOffenceSubgroupYear,
+  forceOffenceYear,
+  forces,
+  latestYear,
+} from "../lib/data";
+import { OUTCOME_22_COMPULSORY_FROM } from "../lib/annotations";
+
+const basis = "closed" as const;
+const BASELINE = OUTCOME_22_COMPULSORY_FROM;
+
+if (!financialYears.includes(BASELINE)) {
+  throw new Error(
+    `The baseline year ${BASELINE} is not in the derived tables, which run ` +
+      `${financialYears[0]} to ${latestYear}. The page cannot be drawn.`
+  );
+}
+
+const n = (value: number) => value.toLocaleString("en-GB");
+const signed = (value: number) => `${value >= 0 ? "+" : "−"}${n(Math.abs(value))}`;
+const pct = (value: number | null) =>
+  value === null ? "not available" : `${value >= 0 ? "+" : "−"}${Math.abs(value).toFixed(0)}%`;
+
+/** Percentage change, or null where the base is zero and a ratio has no meaning. */
+function change(from: number, to: number): number | null {
+  return from === 0 ? null : ((to - from) / from) * 100;
+}
+
+interface Pair {
+  charge: number;
+  oocd: number;
+}
+
+/** National charge and out of court totals by offence group, for one year. */
+function groupTotals(fy: string, slug?: string): Map<string, Pair> {
+  const totals = new Map<string, Pair>();
+  for (const row of forceOffenceYear.rows) {
+    if (row.fy !== fy) continue;
+    if (slug && row.slug !== slug) continue;
+    const pair = totals.get(row.offence_group) ?? { charge: 0, oocd: 0 };
+    pair.charge += basis === "closed" ? row.closed_charge : row.recorded_charge;
+    pair.oocd += basis === "closed" ? row.closed_oocd : row.recorded_oocd;
+    totals.set(row.offence_group, pair);
+  }
+  return totals;
+}
+
+/** The same one level down, keyed "group|subgroup". */
+function subgroupTotals(fy: string): Map<string, Pair> {
+  const totals = new Map<string, Pair>();
+  for (const row of forceOffenceSubgroupYear.rows) {
+    if (row.fy !== fy) continue;
+    const key = `${row.offence_group}|${row.offence_subgroup}`;
+    const pair = totals.get(key) ?? { charge: 0, oocd: 0 };
+    pair.charge += row.closed_all_charge;
+    pair.oocd += row.closed_all_oocd;
+    totals.set(key, pair);
+  }
+  return totals;
+}
+
+function movement(base: Map<string, Pair>, latest: Map<string, Pair>) {
+  const keys = [...new Set([...base.keys(), ...latest.keys()])];
+  return keys
+    .map((key) => {
+      const from = base.get(key) ?? { charge: 0, oocd: 0 };
+      const to = latest.get(key) ?? { charge: 0, oocd: 0 };
+      return {
+        key,
+        baseCharge: from.charge,
+        latestCharge: to.charge,
+        chargeChange: to.charge - from.charge,
+        chargePct: change(from.charge, to.charge),
+        baseOocd: from.oocd,
+        latestOocd: to.oocd,
+        oocdChange: to.oocd - from.oocd,
+        oocdPct: change(from.oocd, to.oocd),
+      };
+    })
+    // An offence group or subgroup with nothing in any column in either year
+    // adds a row of zeros and nothing else. The expired fraud group is one.
+    .filter(
+      (entry) =>
+        entry.baseCharge !== 0 ||
+        entry.latestCharge !== 0 ||
+        entry.baseOocd !== 0 ||
+        entry.latestOocd !== 0
+    )
+    .sort((a, b) => b.chargeChange - a.chargeChange);
+}
+
+const groups = movement(groupTotals(BASELINE), groupTotals(latestYear));
+const subgroups = movement(subgroupTotals(BASELINE), subgroupTotals(latestYear)).map(
+  (entry) => {
+    const [group, subgroup] = entry.key.split("|");
+    return { ...entry, group, subgroup };
+  }
+);
+
+const totalBaseCharge = groups.reduce((sum, entry) => sum + entry.baseCharge, 0);
+const totalLatestCharge = groups.reduce((sum, entry) => sum + entry.latestCharge, 0);
+const totalChargeChange = totalLatestCharge - totalBaseCharge;
+const totalBaseOocd = groups.reduce((sum, entry) => sum + entry.baseOocd, 0);
+const totalLatestOocd = groups.reduce((sum, entry) => sum + entry.latestOocd, 0);
+
+const theft = groups.find((entry) => entry.key === "Theft offences");
+
+/** Share of the national growth in charges. Negative where a group fell. */
+const shareOfGrowth = (value: number) =>
+  totalChargeChange === 0 ? 0 : (value / totalChargeChange) * 100;
+
+/** A share, with the same minus sign (U+2212) as every other figure here. */
+const sharePct = (value: number, places = 1) =>
+  `${shareOfGrowth(value).toFixed(places).replace("-", "\u2212")}%`;
+
+const tiles = [
+  {
+    label: "Charges",
+    value: n(totalLatestCharge),
+    note: `${latestYear}, all ${forces.length} forces. ${n(totalBaseCharge)} in ${BASELINE}.`,
+  },
+  {
+    label: `Change since ${BASELINE}`,
+    value: signed(totalChargeChange),
+    note: `${pct(change(totalBaseCharge, totalLatestCharge))} on the ${BASELINE} figure.`,
+  },
+  {
+    label: "Out of court resolutions",
+    value: n(totalLatestOocd),
+    note: `${latestYear}. ${signed(totalLatestOocd - totalBaseOocd)} since ${BASELINE}, ${pct(change(totalBaseOocd, totalLatestOocd))}.`,
+  },
+  {
+    label: theft ? "Theft offences, share of the growth" : "Largest group",
+    value: theft ? sharePct(theft.chargeChange, 0) : "not available",
+    note: theft
+      ? `Charges for theft offences rose by ${signed(theft.chargeChange)}, ${pct(theft.chargePct)}, which is this share of the national growth.`
+      : "No theft offences group is present in the derived tables.",
+  },
+];
+
+// --- Change in charges and out of court outcomes, by offence group ---------
+const groupPlot = renderPlot(
+  {
+    ...PLOT_BASE,
+    width: 1120,
+    height: Math.max(260, groups.length * 34 + 60),
+    marginLeft: 216,
+    marginRight: 28,
+    x: {
+      label: `Change in outcomes, ${BASELINE} to ${latestYear}`,
+      grid: true,
+      tickFormat: (d: number) => n(d),
+      ticks: 6,
+    },
+    y: { label: null, domain: groups.map((entry) => entry.key) },
+    marks: [
+      Plot.ruleX([0], { stroke: "var(--rule-strong)" }),
+      Plot.link(groups, {
+        y: "key",
+        x1: "oocdChange",
+        x2: "chargeChange",
+        stroke: "var(--rule-strong)",
+        strokeWidth: 1.5,
+      }),
+      Plot.dot(groups, {
+        y: "key",
+        x: "oocdChange",
+        symbol: "square",
+        r: 5,
+        fill: "var(--series-oocd)",
+        stroke: "var(--surface-1)",
+        strokeWidth: 1,
+      }),
+      Plot.dot(groups, {
+        y: "key",
+        x: "chargeChange",
+        symbol: "circle",
+        r: 5,
+        fill: "var(--series-1)",
+        stroke: "var(--surface-1)",
+        strokeWidth: 1,
+      }),
+    ],
+  },
+  {
+    title: `Change in charges and in out of court outcomes by offence group, ${BASELINE} to ${latestYear}`,
+    description:
+      "A dot for each measure on each offence group, joined by a line. A circle is the change in charges and a square the change in out of court outcomes. Groups are ordered by the change in charges, largest first.",
+  }
+);
+
+// --- Share of the national growth in charges -------------------------------
+const sharePlot = renderPlot(
+  {
+    ...PLOT_BASE,
+    width: 1120,
+    height: Math.max(260, groups.length * 30 + 60),
+    marginLeft: 216,
+    marginRight: 28,
+    x: {
+      label: "Share of the national growth in charges",
+      grid: true,
+      tickFormat: (d: number) => `${d}%`,
+      ticks: 6,
+    },
+    y: { label: null, domain: groups.map((entry) => entry.key) },
+    marks: [
+      Plot.barX(groups, {
+        y: "key",
+        x: (entry: (typeof groups)[number]) => shareOfGrowth(entry.chargeChange),
+        fill: "var(--series-1)",
+        insetTop: 4,
+        insetBottom: 4,
+      }),
+      Plot.ruleX([0], { stroke: "var(--rule-strong)" }),
+    ],
+  },
+  {
+    title: `Each offence group's share of the national growth in charges, ${BASELINE} to ${latestYear}`,
+    description:
+      "A bar for each offence group, as a percentage of the national change in charges over the period. A negative bar is a group where charges fell, which offset growth elsewhere. The bars sum to 100 per cent.",
+  }
+);
+
+// --- The same one level down ----------------------------------------------
+const subgroupPlot = renderPlot(
+  {
+    ...PLOT_BASE,
+    width: 1120,
+    height: Math.max(260, subgroups.length * 26 + 60),
+    marginLeft: 240,
+    marginRight: 28,
+    x: {
+      label: `Change in charges, ${BASELINE} to ${latestYear}`,
+      grid: true,
+      tickFormat: (d: number) => n(d),
+      ticks: 6,
+    },
+    y: { label: null, domain: subgroups.map((entry) => entry.subgroup) },
+    marks: [
+      Plot.barX(subgroups, {
+        y: "subgroup",
+        x: "chargeChange",
+        fill: "var(--series-1)",
+        insetTop: 3,
+        insetBottom: 3,
+      }),
+      Plot.ruleX([0], { stroke: "var(--rule-strong)" }),
+    ],
+  },
+  {
+    title: `Change in charges by offence subgroup, ${BASELINE} to ${latestYear}`,
+    description:
+      "A bar for each offence subgroup, ordered by the change in charges, largest first. Subgroups sit inside the offence groups in the chart above, and the table gives the group each one belongs to.",
+  }
+);
+
+// --- Any force -------------------------------------------------------------
+// The table below is server rendered for the first force in the list and is
+// already correct without JavaScript. The select recomputes it from a payload
+// in the page. Nothing is fetched. The charts above stay national, because they
+// are baked SVG and cannot be redrawn in the browser without shipping a
+// plotting library to do it.
+const groupNames = groups.map((entry) => entry.key);
+
+// "on the basis outcomes for ..." is not a sentence. The chart subtitles already
+// say "Basis: ...", so the table caption says it the same way. The script needs
+// the same string to rebuild the caption, so it travels in the payload rather
+// than being read back off the rendered caption, which by then names a force.
+const forceTableCaption =
+  `Charges and out of court outcomes by offence group, ${BASELINE} to ${latestYear}. ` +
+  `Basis: ${BASIS_LABELS[basis].toLowerCase()}`;
+
+const forcePayload = {
+  groups: groupNames,
+  caption: forceTableCaption,
+  baseline: BASELINE,
+  latest: latestYear,
+  forces: forces.map((force) => {
+    const base = groupTotals(BASELINE, force.slug);
+    const now = groupTotals(latestYear, force.slug);
+    return {
+      name: force.name,
+      slug: force.slug,
+      rows: groupNames.map((group) => {
+        const from = base.get(group) ?? { charge: 0, oocd: 0 };
+        const to = now.get(group) ?? { charge: 0, oocd: 0 };
+        return [from.charge, to.charge, from.oocd, to.oocd];
+      }),
+    };
+  }),
+};
+
+const firstForce = forcePayload.forces[0];
+const forceTableRows = firstForce.rows
+  .map((cells, index) => ({
+    group: groupNames[index],
+    baseCharge: cells[0],
+    latestCharge: cells[1],
+    chargeChange: cells[1] - cells[0],
+    chargePct: change(cells[0], cells[1]),
+    oocdChange: cells[3] - cells[2],
+  }))
+  .filter((row) => row.baseCharge !== 0 || row.latestCharge !== 0 || row.oocdChange !== 0);
+
+/** Every force, by the change in its charge count. Not a ranking of anything else. */
+const forceSummary = forces
+  .map((force) => {
+    const base = groupTotals(BASELINE, force.slug);
+    const now = groupTotals(latestYear, force.slug);
+    const sum = (totals: Map<string, Pair>, key: keyof Pair) =>
+      [...totals.values()].reduce((total, pair) => total + pair[key], 0);
+    const baseCharge = sum(base, "charge");
+    const latestCharge = sum(now, "charge");
+    const theftBase = base.get("Theft offences")?.charge ?? 0;
+    const theftLatest = now.get("Theft offences")?.charge ?? 0;
+    return {
+      ...force,
+      baseCharge,
+      latestCharge,
+      chargeChange: latestCharge - baseCharge,
+      chargePct: change(baseCharge, latestCharge),
+      oocdChange: sum(now, "oocd") - sum(base, "oocd"),
+      theftChange: theftLatest - theftBase,
+    };
+  })
+  .sort((a, b) => b.chargeChange - a.chargeChange);
+
+const COURT_URL =
+  "https://www.gov.uk/government/statistics/criminal-court-statistics-quarterly-april-to-june-2026/criminal-court-statistics-quarterly-april-to-june-2026";
+
+const title = "Charges and court demand";
+const description = `Where charging has grown since ${BASELINE}, by offence group and offence subgroup, nationally and for each of the ${forces.length} forces, with out of court resolution alongside.`;
+---
+
+<Layout title={title} description={description} wide>
+  <h1>Charges and court demand</h1>
+
+  <p class="lede">
+    Charges and out of court resolutions are the two ways a case ends with somebody
+    held to account. This page shows how the charge count has moved since {BASELINE},
+    by offence group and by offence subgroup, for all {forces.length} forces together
+    and for any one of them.
+  </p>
+
+  <p>
+    It describes the movement and nothing more. It does not say what caused it, and it
+    does not say whether any of these cases could have been resolved out of court. The
+    published data carries no eligibility field, and nothing in it records the gravity
+    assessment a decision rests on, so neither question can be answered from these
+    tables. The
+    <a href="/methodology#what-this-dashboard-cannot-tell-you">limits of what this data can tell you</a>
+    apply to every figure here.
+  </p>
+
+  <div class="tiles">
+    {
+      tiles.map((tile) => (
+        <div class="tile">
+          <p class="tile__label">{tile.label}</p>
+          <p class="tile__value">{tile.value}</p>
+          <p class="tile__note">{tile.note}</p>
+        </div>
+      ))
+    }
+  </div>
+
+  <h2 id="h-basis">What is counted here</h2>
+
+  <p>
+    Charges are outcome type 1, charge or summons. Out of court resolutions are
+    outcome types 2, 3, 6, 7, 8, 22, 23 and 24. Both are counted on the basis of
+    {BASIS_LABELS[basis].toLowerCase()}, which is the default across this site because
+    it describes decisions taken rather than offences recorded, and it is stable for
+    completed years.
+  </p>
+
+  <p>
+    The baseline is {BASELINE} because that is the first year in which recording
+    outcome 22 was compulsory, so it is the first year the out of court column means
+    what it means now. Comparisons from an earlier year would be measuring a change in
+    recording as well as a change in practice.
+  </p>
+
+  <p>
+    The size of the movement depends on which count basis you read. On the other basis,
+    outcomes for offences recorded in the quarter, the national charge count runs from
+    {n(
+      forceOffenceYear.rows
+        .filter((row) => row.fy === BASELINE)
+        .reduce((total, row) => total + row.recorded_charge, 0)
+    )} in {BASELINE} to {n(
+      forceOffenceYear.rows
+        .filter((row) => row.fy === latestYear)
+        .reduce((total, row) => total + row.recorded_charge, 0)
+    )} in {latestYear}. That basis undercounts recent years, because the investigations
+    behind them are still being closed. Both bases are in the
+    <a href="/data">downloadable tables</a>, and the
+    <a href="/methodology#the-count-basis">count basis section</a> sets out why they
+    differ. Fraud offences are included throughout and make no difference to any figure
+    on this page, for the reason given in the
+    <a href="/methodology#fraud">fraud section</a>.
+  </p>
+
+  <h2 id="h-court">The courts these charges reach</h2>
+
+  <p>
+    At the end of June 2026 the magistrates' courts held an open caseload of 380,230
+    cases, a peak for the series, of which 184,261 were Single Justice Procedure cases
+    (Ministry of Justice, <a href={COURT_URL}><em>Criminal court statistics quarterly:
+    April to June 2026</em></a>, published 24 September 2026).
+  </p>
+
+  <p>
+    Two things about that figure. About half of it is Single Justice Procedure cases,
+    which a single magistrate decides on the papers without a hearing. And it counts
+    court cases, not offences, so it cannot be set against the outcome counts on this
+    page as though the two were the same unit. It is context for the charge count, not
+    a measure derived from it.
+  </p>
+
+  <h2 id="h-groups">Offence groups</h2>
+
+  <Figure
+    title="Change in charges and in out of court outcomes"
+    subtitle={`National, ${BASELINE} to ${latestYear}, by offence group. Basis: ${BASIS_LABELS[basis].toLowerCase()}.`}
+    plot={groupPlot}
+    description="A circle is the change in charges and a square the change in out of court outcomes, joined by a line so the two can be read together. Groups are ordered by the change in charges."
+    annotationIds={["offence-subgroups-restructured", "outcome-22-recording-change"]}
+    table={{
+      wide: true,
+      wrapText: true,
+      caption: `National charges and out of court outcomes by offence group, ${BASELINE} and ${latestYear}`,
+      columns: [
+        { key: "group", label: "Offence group" },
+        { key: "baseCharge", label: `Charges ${BASELINE}`, numeric: true },
+        { key: "latestCharge", label: `Charges ${latestYear}`, numeric: true },
+        { key: "chargeChange", label: "Change in charges", numeric: true },
+        { key: "chargePct", label: "Change, per cent", numeric: true },
+        { key: "oocdChange", label: "Change in out of court", numeric: true },
+        { key: "share", label: "Share of growth", numeric: true },
+      ],
+      rows: groups.map((entry) => ({
+        group: entry.key,
+        baseCharge: n(entry.baseCharge),
+        latestCharge: n(entry.latestCharge),
+        chargeChange: signed(entry.chargeChange),
+        chargePct: pct(entry.chargePct),
+        oocdChange: signed(entry.oocdChange),
+        share: sharePct(entry.chargeChange),
+      })),
+    }}
+  >
+    <ul class="legend" aria-label="Series" slot="legend">
+      <li>
+        <svg class="legend__swatch" viewBox="0 0 20 14" aria-hidden="true" focusable="false">
+          <circle cx="10" cy="7" r="5" fill="var(--series-1)" />
+        </svg>
+        <span>{CHARGE_STYLE.label}</span>
+      </li>
+      <li>
+        <svg class="legend__swatch" viewBox="0 0 20 14" aria-hidden="true" focusable="false">
+          <rect x="5" y="2" width="10" height="10" fill="var(--series-oocd)" />
+        </svg>
+        <span>{OOCD_STYLE.label}</span>
+      </li>
+    </ul>
+  </Figure>
+
+  <Figure
+    title="Where the national growth in charges sits"
+    subtitle={`National, ${BASELINE} to ${latestYear}, by offence group. Basis: ${BASIS_LABELS[basis].toLowerCase()}.`}
+    plot={sharePlot}
+    description="Each bar is one offence group's change in charges as a share of the national change. A negative bar is a group where charges fell. The bars sum to 100 per cent."
+    notes={[
+      "A share of the growth is arithmetic, not attribution. A group with a large share is where the additional charges were recorded, which is not the same as what produced them.",
+    ]}
+    annotationIds={["offence-subgroups-restructured"]}
+    table={{
+      caption: `Each offence group's share of the national growth in charges, ${BASELINE} to ${latestYear}`,
+      columns: [
+        { key: "group", label: "Offence group" },
+        { key: "chargeChange", label: "Change in charges", numeric: true },
+        { key: "share", label: "Share of the national growth", numeric: true },
+      ],
+      rows: groups.map((entry) => ({
+        group: entry.key,
+        chargeChange: signed(entry.chargeChange),
+        share: sharePct(entry.chargeChange),
+      })),
+    }}
+  />
+
+  <h2 id="h-subgroups">Offence subgroups</h2>
+
+  <p>
+    The published tables carry a subgroup inside each offence group. Two of those
+    subgroups were renamed part way through the period and two sets of them were
+    recounted, so a subgroup series that starts or stops mid period is a change of
+    counting rather than a change of behaviour. The
+    <a href="/methodology#offence-groups-and-subgroups">offence subgroup section</a>
+    names each of the four.
+  </p>
+
+  <Figure
+    title="Change in charges by offence subgroup"
+    subtitle={`National, ${BASELINE} to ${latestYear}. Basis: ${BASIS_LABELS[basis].toLowerCase()}.`}
+    plot={subgroupPlot}
+    description="A bar for each offence subgroup, ordered by the change in charges. The table gives the offence group each subgroup belongs to, and the out of court movement beside it."
+    annotationIds={["offence-subgroups-restructured"]}
+    table={{
+      wide: true,
+      wrapText: true,
+      caption: `National charges and out of court outcomes by offence subgroup, ${BASELINE} and ${latestYear}`,
+      columns: [
+        { key: "subgroup", label: "Subgroup" },
+        { key: "group", label: "Group" },
+        { key: "baseCharge", label: `Charges ${BASELINE}`, numeric: true },
+        { key: "latestCharge", label: `Charges ${latestYear}`, numeric: true },
+        { key: "chargeChange", label: "Change in charges", numeric: true },
+        { key: "chargePct", label: "Change, per cent", numeric: true },
+        { key: "oocdChange", label: "Change in out of court", numeric: true },
+      ],
+      rows: subgroups.map((entry) => ({
+        subgroup: entry.subgroup,
+        group: entry.group,
+        baseCharge: n(entry.baseCharge),
+        latestCharge: n(entry.latestCharge),
+        chargeChange: signed(entry.chargeChange),
+        chargePct: pct(entry.chargePct),
+        oocdChange: signed(entry.oocdChange),
+      })),
+    }}
+  />
+
+  <h2 id="h-forces">Any force</h2>
+
+  <p>
+    The same breakdown for one force at a time. Forces charge different offence mixes
+    and record them against different volumes of crime, so the figures below are not
+    comparable as performance and are not presented as a ranking of it.
+  </p>
+
+  <form class="controls" id="force-controls" aria-label="Force selector">
+    <div class="control">
+      <label for="force">Force</label>
+      <select id="force" name="force">
+        {
+          forcePayload.forces.map((force) => (
+            <option value={force.slug} selected={force.slug === firstForce.slug}>
+              {force.name}
+            </option>
+          ))
+        }
+      </select>
+    </div>
+  </form>
+
+  <p class="no-js-note">
+    With JavaScript turned off the selector does nothing and the table below shows
+    {firstForce.name}. Every force is in the summary table further down, and the
+    <a href="/data">data page</a> has the full figures as CSV.
+  </p>
+
+  <p id="force-summary" class="visually-hidden" aria-live="polite">
+    {firstForce.name}, {BASELINE} to {latestYear}, by offence group.
+  </p>
+
+  <DataTable
+    wide
+    wrapText
+    id="force-table"
+    caption={`${firstForce.name}. ${forceTableCaption}`}
+    columns={[
+      { key: "group", label: "Offence group" },
+      { key: "baseCharge", label: `Charges ${BASELINE}`, numeric: true },
+      { key: "latestCharge", label: `Charges ${latestYear}`, numeric: true },
+      { key: "chargeChange", label: "Change in charges", numeric: true },
+      { key: "chargePct", label: "Change in charges, per cent", numeric: true },
+      { key: "oocdChange", label: "Change in out of court", numeric: true },
+    ]}
+    rows={forceTableRows.map((row) => ({
+      group: row.group,
+      baseCharge: n(row.baseCharge),
+      latestCharge: n(row.latestCharge),
+      chargeChange: signed(row.chargeChange),
+      chargePct: pct(row.chargePct),
+      oocdChange: signed(row.oocdChange),
+    }))}
+  />
+
+  <h3>Every force</h3>
+
+  <p class="small">
+    Ordered by the change in the charge count, which is one measure in one period on
+    one count basis. Change the measure or the period and the order changes. A force
+    near the top is not doing better or worse than a force near the bottom.
+  </p>
+
+  <DataTable
+    wide
+    caption={`Change in charges and in out of court outcomes by force, ${BASELINE} to ${latestYear}`}
+    columns={[
+      { key: "force", label: "Force" },
+      { key: "baseCharge", label: `Charges ${BASELINE}`, numeric: true },
+      { key: "latestCharge", label: `Charges ${latestYear}`, numeric: true },
+      { key: "chargeChange", label: "Change in charges", numeric: true },
+      { key: "chargePct", label: "Change, per cent", numeric: true },
+      { key: "theftChange", label: "Of which theft", numeric: true },
+      { key: "oocdChange", label: "Change in out of court", numeric: true },
+    ]}
+    rows={forceSummary.map((row) => ({
+      force: row.name,
+      baseCharge: n(row.baseCharge),
+      latestCharge: n(row.latestCharge),
+      chargeChange: signed(row.chargeChange),
+      chargePct: pct(row.chargePct),
+      theftChange: signed(row.theftChange),
+      oocdChange: signed(row.oocdChange),
+    }))}
+  />
+
+  <h2 id="h-downloads">The figures behind this page</h2>
+
+  <p>
+    Every number above comes from two derived tables, both downloadable with a checksum
+    from the <a href="/data">data page</a>:
+  </p>
+
+  <ul>
+    <li>
+      <a href="/data/force_offence_year.csv">force_offence_year.csv</a>, charge and out
+      of court counts by force, financial year and offence group
+    </li>
+    <li>
+      <a href="/data/force_offence_subgroup_year.csv">force_offence_subgroup_year.csv</a>,
+      the same one level down, by offence subgroup
+    </li>
+  </ul>
+
+  <h2 id="h-eligibility">What this page cannot answer</h2>
+
+  <p>
+    The question behind a chart like this is usually whether some of these charged cases
+    could have been dealt with out of court. The published data cannot answer it. There
+    is no eligibility field in the outcomes tables, and no record of the gravity
+    assessment or the aggravating and mitigating factors a charging decision turns on.
+    An offence group or subgroup is not a proxy for either: shoplifting covers a first
+    occasion and a hundredth.
+  </p>
+
+  <p>
+    A force that wants the answer can get it from its own files rather than from this
+    table, by taking a sample of charged cases and reviewing each against the gravity
+    matrix it already applies, which gives a rate for that force, that period and that
+    offence mix. That is a local exercise on material only the force holds, and nothing
+    on this site can stand in for it.
+  </p>
+
+  <h2>Notes on this page</h2>
+  <GeneralNotes />
+
+  <script type="application/json" id="force-data" set:html={JSON.stringify(forcePayload)} is:inline></script>
+
+  <script>
+    // Progressive enhancement. The table is already correct for the force shown
+    // on load; this redraws it when the selector changes. The whole payload is
+    // in the page, so nothing is fetched.
+    interface Force {
+      name: string;
+      slug: string;
+      rows: number[][];
+    }
+    interface Payload {
+      groups: string[];
+      baseline: string;
+      latest: string;
+      caption: string;
+      forces: Force[];
+    }
+
+    const node = document.getElementById("force-data");
+    const table = document.getElementById("force-table");
+    const select = document.getElementById("force") as HTMLSelectElement | null;
+    const summary = document.getElementById("force-summary");
+
+    if (node && table && select && summary) {
+      const payload = JSON.parse(node.textContent || "{}") as Payload;
+      const bySlug = new Map(payload.forces.map((force) => [force.slug, force]));
+      const body = table.querySelector("tbody");
+      const caption = table.querySelector("caption");
+      const captionText = payload.caption;
+
+      const n = (value: number) => value.toLocaleString("en-GB");
+      const signed = (value: number) =>
+        `${value >= 0 ? "+" : "−"}${n(Math.abs(value))}`;
+      const pct = (from: number, to: number) => {
+        if (from === 0) return "not available";
+        const value = ((to - from) / from) * 100;
+        return `${value >= 0 ? "+" : "−"}${Math.abs(value).toFixed(0)}%`;
+      };
+
+      function draw(slug: string) {
+        const force = bySlug.get(slug);
+        if (!force || !body) return;
+        const rows = force.rows
+          .map((cells, index) => ({ group: payload.groups[index], cells }))
+          .filter(
+            (row) => row.cells[0] !== 0 || row.cells[1] !== 0 || row.cells[2] !== row.cells[3]
+          );
+
+        body.replaceChildren(
+          ...rows.map((row) => {
+            const tr = document.createElement("tr");
+            const th = document.createElement("th");
+            th.setAttribute("scope", "row");
+            th.textContent = row.group;
+            tr.append(th);
+            const [baseCharge, latestCharge, baseOocd, latestOocd] = row.cells;
+            for (const text of [
+              n(baseCharge),
+              n(latestCharge),
+              signed(latestCharge - baseCharge),
+              pct(baseCharge, latestCharge),
+              signed(latestOocd - baseOocd),
+            ]) {
+              const td = document.createElement("td");
+              td.className = "numeric";
+              td.textContent = text;
+              tr.append(td);
+            }
+            return tr;
+          })
+        );
+
+        summary!.textContent = `${force.name}, ${payload.baseline} to ${payload.latest}, by offence group.`;
+        if (caption) caption.textContent = `${force.name}. ${captionText}`;
+      }
+
+      select.addEventListener("change", () => draw(select.value));
+      draw(select.value);
+    }
+  </script>
+</Layout>

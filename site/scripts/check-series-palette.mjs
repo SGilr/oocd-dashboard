@@ -1,6 +1,9 @@
 #!/usr/bin/env node
 /**
- * Contrast and separation for the six resolution series.
+ * Contrast and separation for the resolution series.
+ *
+ * The six resolution types, the charge comparator, and the single mark that
+ * stands for all the out of court types together on /charges.
  *
  * The bands on the mix charts, and the lines drawn from the same tokens, are
  * graphical objects a reader has to perceive to read the chart, so WCAG 1.4.11
@@ -10,7 +13,7 @@
  * Three of them did not clear it. In the light theme the amber was 2.17:1, the
  * pink 2.69:1 and the green 2.82:1. Nothing caught that, because axe does not
  * measure the contrast of an SVG stroke or fill, and the palette check that
- * already existed covers the capacity page only.
+ * existed at the time covered a different page.
  *
  * The fix darkened those three by scaling their linear RGB, which preserves
  * hue and saturation exactly and changes only luminance, so the series kept
@@ -20,14 +23,15 @@
  *
  *   contrast    3:1, and it is not negotiable. It is the accessibility floor.
  *
- *   separation  5, not the 8 the capacity page sets for itself. That is a
- *               deliberate difference. On /capacity colour is the only channel
- *               carrying the measured against modelled distinction, so it has
- *               to do all the work. Here every band also carries a texture, a
- *               legend entry and a row in the table beside the chart. The dark
- *               palette has sat at 5.2 since it was written, so 8 was never
- *               this palette's working standard; 5 holds the line where it
- *               actually is and still catches two series collapsing together.
+ *   separation  5. Colour is never the only channel here: every band also
+ *               carries a texture, a legend entry and a row in the table
+ *               beside the chart, and the two marks on /charges differ in
+ *               shape as well as hue. The dark palette has sat at 5.2 since it
+ *               was written, so 5 holds the line where it actually is and
+ *               still catches two series collapsing together, which is what
+ *               it caught when --series-oocd was first drawn from the token
+ *               the retired capacity page used: in the dark theme that value
+ *               was byte identical to --series-3, the adult caution series.
  *
  * Colour vision deficiency is simulated by Vienot, Brettel and Mollon 1999.
  */
@@ -53,7 +57,7 @@ function token(name, from, to) {
 
 // The six series plus the charge comparator, which is drawn from the same
 // family and sits on the same surface.
-const MARKS = ["series-8", "series-22", "series-3", "series-2", "series-6", "series-7", "series-1"];
+const MARKS = ["series-8", "series-22", "series-3", "series-2", "series-6", "series-7", "series-1", "series-oocd"];
 const SCOPES = { light: [":root {", MEDIA], dark: [THEME, END] };
 const VISION = ["normal", "protanopia", "deuteranopia"];
 const CONTRAST_TARGET = 3;
@@ -160,7 +164,7 @@ for (const [theme, [from, to]] of Object.entries(SCOPES)) {
 for (const [theme, [from, to]] of Object.entries(SCOPES)) {
   for (const mark of MARKS) {
     const type = mark.replace("series-", "");
-    const block = palette.match(new RegExp(`type:\\s*${type},[^}]*}`, "s"));
+    const block = palette.match(new RegExp(`type:\\s*"?${type}"?,[^}]*}`, "s"));
     if (!block) continue;
     const declared = block[0].match(new RegExp(`${theme}:\\s*"([^"]+)"`));
     if (!declared) continue;
