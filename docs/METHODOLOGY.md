@@ -211,13 +211,17 @@ follows the narrower rule.
 The derived tables gain the columns `t23` and `t24` from the first build after
 this change. They are not empty before 2026/27. The files republished on
 22 October 2026 carry both codes across the whole cross product with counts from
-2024/25, two years before the rules introduced them: 1 offence under each code
-in 2024/25, and 90 under outcome 23 and 79 under outcome 24 in 2025/26, all on
-the recorded basis. The extract therefore accepts either code from 2024/25
-onward and stops the build on a count in an earlier year, rather than on any
-count before 2026/27. Rejecting what the Home Office actually publishes would
-have been a rule about our expectations rather than about the data. Any outcome
-type the classification does not recognise still stops the build.
+2024/25, two years before the rules introduced them. In the 22 October 2026
+tables, on the recorded basis, there is one offence under each code in 2024/25,
+and 90 under outcome 23 and 79 under outcome 24 in 2025/26. On the closed basis,
+which is the default on this site, there are eight, all closed between January
+and March 2026: 4 under outcome 23 and 4 under outcome 24.
+
+The extract therefore accepts either code from 2024/25 onward and stops the
+build on a count in an earlier year, rather than on any count before 2026/27.
+Rejecting what the Home Office actually publishes would have been a rule about
+our expectations rather than about the data. Any outcome type the classification
+does not recognise still stops the build.
 
 ### The Home Office's own grouping
 
