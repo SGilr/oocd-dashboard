@@ -43,10 +43,11 @@
   --scroll-shadow: rgba(20, 19, 15, 0.16);
   --band-fill: rgba(31, 78, 121, 0.16);
 
-  /* Categorical palette for the six resolution types, plus the charge
-     comparator. Validated for colour vision deficiency separation, chroma and
-     lightness band against this surface. Texture carries the same identity in
-     greyscale, see TexturePatterns.astro. */
+  /* Categorical palette for the six resolution series, plus the charge
+     comparator. Six series cover eight resolution types, because --series-22
+     carries outcomes 23 and 24 as well. Validated for colour vision deficiency
+     separation, chroma and lightness band against this surface. Texture
+     carries the same identity in greyscale, see TexturePatterns.astro. */
   --series-8: #2a78d6;
   --series-22: #eb6834;
   --series-3: #19a673;
@@ -59,7 +60,7 @@
   /* The out of court types drawn as one series, for /charges, where the
      comparison is charge against out of court and the series dimension is the
      offence group rather than the resolution type. It is a hue of its own
-     rather than one borrowed from the six, because borrowing one would make a
+     rather than one borrowed from the six series, because borrowing one would make a
      colour mean "community resolution" on four pages and "all out of court" on
      a fifth. check-series-palette.mjs validates it against all seven. */
   --series-oocd: #7b3fa6;

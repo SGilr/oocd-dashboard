@@ -5,6 +5,8 @@ import Figure from "../components/Figure.astro";
 import { renderResponsive as renderPlot, PLOT_BASE } from "../lib/plot";
 import * as Plot from "@observablehq/plot";
 import {
+  BAND_COUNT_WORD,
+  COMBINED_BANDS_CLAUSE,
   DISPOSAL_SERIES,
 } from "../lib/palette";
 import {
@@ -362,7 +364,7 @@ const cautionAgePlot = renderPlot(
     title="The mix of out of court resolutions"
     subtitle={`National, ${firstYear} to ${latestYear}, by quarter. Basis: ${BASIS_LABELS[basis].toLowerCase()}.`}
     plot={mixPlot}
-    description="Each band is one resolution type. Bands are filled with both a colour and a texture, so the six stay distinguishable in greyscale and in print."
+    description={`Each band is one resolution type${COMBINED_BANDS_CLAUSE ? `, ${COMBINED_BANDS_CLAUSE}` : ""}. The ${BAND_COUNT_WORD} bands are filled with both a colour and a texture, so they stay distinguishable in greyscale and in print.`}
     notes={
       mixCorrected.length > 0
         ? [

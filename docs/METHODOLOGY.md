@@ -209,32 +209,49 @@ so its positive outcome figures will not match a Home Office figure that
 follows the narrower rule.
 
 The derived tables gain the columns `t23` and `t24` from the first build after
-this change. For every year to 2025/26 they are zero, because the types did not
-exist. A count under either type in a year before 2026/27 stops the build, and
-so does any outcome type the classification does not recognise.
+this change. They are not empty before 2026/27. The files republished on
+22 October 2026 carry both codes across the whole cross product with counts from
+2024/25, two years before the rules introduced them: 1 offence under each code
+in 2024/25, and 90 under outcome 23 and 79 under outcome 24 in 2025/26, all on
+the recorded basis. The extract therefore accepts either code from 2024/25
+onward and stops the build on a count in an earlier year, rather than on any
+count before 2026/27. Rejecting what the Home Office actually publishes would
+have been a rule about our expectations rather than about the data. Any outcome
+type the classification does not recognise still stops the build.
 
 ### The Home Office's own grouping
 
 The published tables carry an outcome group column, which is the Home Office's
 own classification rather than ours, and the bulletin sets the same grouping out
-in its Table 1.1. For the year ending March 2026 it groups the outcome types
-like this, and the grouping matches the classification used here exactly:
+in its Table 1.1. For the year ending March 2026, as the bulletin published it
+on 23 July 2026, it groups the outcome types like this, and the grouping matches
+the classification used here exactly:
 
-| Outcome group | Outcome types | Recorded basis |
+| Outcome group | Outcome types | Recorded basis, 23 July 2026 tables |
 | --- | --- | --- |
 | Out-of-court (formal) | 2, 3, 6 | 42,474 |
 | Out-of-court (informal) | 7, 8 | 174,735 |
 | Diversionary, educational or intervention activity | 22 | 23,277 |
-| **The six types counted here** | **2, 3, 6, 7, 8, 22** | **240,486** |
+| **The six types counted here in that edition** | **2, 3, 6, 7, 8, 22** | **240,486** |
 | Taken into consideration | 4 | 3,410 |
+
+That table is a record of one edition rather than a statement of current
+practice, in two ways. The counts are the tables the bulletin described, and the
+tables republished on 22 October 2026 revised them upward on the recorded basis
+as investigations closed: the same three out of court groups come to 255,279
+there. And the set is six types only for the years the edition covers. Outcomes
+23 and 24, child and adult deferred prosecution, are counted as out of court
+resolutions here from 2026/27, which takes the set to eight types. The site
+derives that count from the classification rather than quoting it, so a figure
+labelled as counting all eight types on the force pages is counting all eight.
 
 Taken into consideration is a group of its own, separate from both out of court
 groups, which is independent confirmation that excluding outcome type 4 from the
 out of court set is the right reading and not a judgement of ours.
 
 Note that the Home Office reports outcome 22 separately from both out of court
-groups, whereas this dashboard counts it as the sixth out of court resolution
-type. That is a deliberate difference, and it is why a published out of court
+groups, whereas this dashboard counts it as one of the out of court resolution
+types. That is a deliberate difference, and it is why a published out of court
 figure will be smaller than the figure here unless outcome 22 is added to it.
 The reconciliation targets name the outcome types they cover so the two can be
 compared without confusion.
