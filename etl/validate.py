@@ -42,6 +42,9 @@ from common import (  # noqa: E402
 )
 
 RECONCILIATION_PATH = REPO_ROOT / "etl" / "reconciliation.yml"
+RECONCILIATION_MOJ_PATH = REPO_ROOT / "etl" / "reconciliation_moj.yml"
+
+MOJ_TABLES = ("moj_court_outcomes", "moj_prison_admissions", "moj_prison_population")
 
 # A force series that moves by more than this in one year is flagged for a
 # person to look at. It is not an error: outcome 22 becoming compulsory moved
@@ -966,6 +969,205 @@ def check_reconciliation(tables: dict, manifest: dict, report: Report) -> None:
             )
 
 
+def _moj_rows(tables: dict, target: dict) -> list[dict]:
+    """The derived rows one target picks out."""
+    table = tables.get(target["table"])
+    if table is None:
+        return []
+    rows = table["rows"]
+    for field, wanted in (target.get("select") or {}).items():
+        rows = [row for row in rows if row.get(field) == wanted]
+    return rows
+
+
+def _moj_value(tables: dict, target: dict, period: str, extra: dict | None = None):
+    """One figure from the derived tables, or a reason it could not be read.
+
+    Returns (value, problem). A suppressed or absent figure is never read as
+    zero: zero prisoners held for theft is a claim, and an empty selection is
+    not that claim.
+    """
+    rows = [row for row in _moj_rows(tables, target) if row.get("period") == period]
+    for field, wanted in (extra or {}).items():
+        rows = [row for row in rows if row.get(field) == wanted]
+
+    sum_over = target.get("sum_over")
+    if not rows:
+        return None, "no derived row matched"
+    if len(rows) > 1 and not sum_over:
+        keys = sorted({str(row) for row in rows})[:3]
+        return None, f"{len(rows)} rows matched where one was expected: {keys}"
+
+    values = [row.get("value") for row in rows]
+    if any(value is None for value in values):
+        return None, "the derived figure is suppressed in the published file"
+    return sum(values), None
+
+
+def check_moj_reconciliation(tables: dict, manifest: dict, report: Report) -> None:
+    """Compare the Ministry of Justice tables with figures taken by hand.
+
+    These targets are the only test the readers in etl/moj.py have ever had
+    against real files: gov.uk is unreachable from the build container, so the
+    Checks workflow proves the code against synthetic fixtures and this proves
+    it against the data. A mismatch stops the refresh, which is the point. A
+    reader that silently mis-sums a column would otherwise publish a chart
+    about people in prison that nobody could tell was wrong.
+    """
+    with RECONCILIATION_MOJ_PATH.open(encoding="utf-8") as handle:
+        document = yaml.safe_load(handle) or {}
+    targets = document.get("targets") or []
+    if not targets:
+        report.fail(
+            "moj_reconciliation",
+            "etl/reconciliation_moj.yml records no targets, so nothing checks "
+            "the Ministry of Justice readers against the published files.",
+        )
+        return
+
+    present = [name for name in MOJ_TABLES if name in tables]
+    if not present:
+        report.note(
+            "moj_reconciliation",
+            f"{len(targets)} Ministry of Justice targets not compared: the "
+            "derived tables are not in this build. Run etl/fetch.py --only moj "
+            "and etl/transform.py to add them.",
+        )
+        return
+
+    if manifest.get("provenance") != "home_office_open_data":
+        report.note(
+            "moj_reconciliation",
+            f"{len(targets)} Ministry of Justice targets not compared: this "
+            f"build carries provenance {manifest.get('provenance')!r}. The "
+            "fixtures are invented and must never be made to satisfy a target.",
+        )
+        return
+
+    checked = 0
+    for target in targets:
+        identifier = target["id"]
+        kind = target.get("kind", "value")
+
+        if kind == "value":
+            derived, problem = _moj_value(tables, target, target["period"])
+            if problem:
+                report.fail("moj_reconciliation", f"{identifier}: {problem}")
+                continue
+            expected = target["value"]
+            tolerance = target.get("tolerance", 0)
+            if abs(derived - expected) > tolerance:
+                report.fail(
+                    "moj_reconciliation",
+                    f"{identifier}: the extract reads {derived:,} where "
+                    f"{expected:,} was taken from the published file, a "
+                    f"difference of {derived - expected:+,}. "
+                    f"{target.get('citation', '')}",
+                )
+                continue
+            checked += 1
+
+        elif kind == "split":
+            ok = True
+            total = 0
+            for part, expected in target["parts"].items():
+                derived, problem = _moj_value(
+                    tables, target, target["period"], {"sex": part}
+                )
+                if problem:
+                    report.fail("moj_reconciliation", f"{identifier} ({part}): {problem}")
+                    ok = False
+                    continue
+                total += derived
+                if derived != expected:
+                    report.fail(
+                        "moj_reconciliation",
+                        f"{identifier} ({part}): the extract reads {derived:,} "
+                        f"where {expected:,} was taken from the published file.",
+                    )
+                    ok = False
+            whole = target.get("whole")
+            if whole is not None:
+                derived, problem = _moj_value(
+                    tables, target, target["period"], {"sex": "All"}
+                )
+                if problem:
+                    report.fail("moj_reconciliation", f"{identifier} (whole): {problem}")
+                    ok = False
+                elif derived != whole:
+                    report.fail(
+                        "moj_reconciliation",
+                        f"{identifier} (whole): the extract reads {derived:,} "
+                        f"where {whole:,} was taken from the published file.",
+                    )
+                    ok = False
+                elif target.get("parts_sum_to_whole", True) and total != whole:
+                    report.fail(
+                        "moj_reconciliation",
+                        f"{identifier}: the named parts come to {total:,} and "
+                        f"the whole is {whole:,}.",
+                    )
+                    ok = False
+            if ok:
+                checked += 1
+
+        elif kind == "movement":
+            earlier, problem_a = _moj_value(tables, target, target["from_period"])
+            later, problem_b = _moj_value(tables, target, target["to_period"])
+            if problem_a or problem_b:
+                report.fail(
+                    "moj_reconciliation",
+                    f"{identifier}: {problem_a or problem_b}",
+                )
+                continue
+            failed = False
+            for label, derived, expected in (
+                ("the earlier year", earlier, target["from_value"]),
+                ("the later year", later, target["to_value"]),
+            ):
+                if derived != expected:
+                    report.fail(
+                        "moj_reconciliation",
+                        f"{identifier}: {label} reads {derived:,} where "
+                        f"{expected:,} was taken from the published file.",
+                    )
+                    failed = True
+            change = later - earlier
+            if abs(change - target["change"]) > target.get("change_tolerance", 0):
+                report.fail(
+                    "moj_reconciliation",
+                    f"{identifier}: the change is {change:+,} where the "
+                    f"bulletin describes about {target['change']:+,}.",
+                )
+                failed = True
+            change_pct = (change / earlier * 100) if earlier else 0.0
+            if abs(change_pct - target["change_pct"]) > target.get(
+                "change_pct_tolerance", 0.5
+            ):
+                report.fail(
+                    "moj_reconciliation",
+                    f"{identifier}: the change is {change_pct:.1f} per cent "
+                    f"where the bulletin describes {target['change_pct']} per "
+                    "cent.",
+                )
+                failed = True
+            if not failed:
+                checked += 1
+
+        else:
+            report.fail(
+                "moj_reconciliation",
+                f"{identifier}: kind {kind!r} is not one this check knows.",
+            )
+
+    if checked:
+        report.note(
+            "moj_reconciliation",
+            f"{checked} of {len(targets)} Ministry of Justice targets "
+            "reproduced from the published files.",
+        )
+
+
 def check_provenance(manifest: dict, report: Report) -> None:
     provenance = manifest.get("provenance")
     if provenance == "home_office_open_data":
@@ -1004,6 +1206,14 @@ def load_tables(processed_dir: Path) -> dict:
                 f"{path} is missing. Run etl/transform.py before validating."
             )
         tables[name] = read_json(path)
+
+    # The Ministry of Justice tables are optional. They arrive with the first
+    # refresh that fetches them, and a build made before that is a site with
+    # three panels missing from one page rather than a broken site.
+    for name in MOJ_TABLES:
+        path = processed_dir / f"{name}.json"
+        if path.exists():
+            tables[name] = read_json(path)
     return tables
 
 
@@ -1072,6 +1282,7 @@ def main() -> int:
     check_year_on_year(tables, report)
     check_annotations(report, args.check_urls)
     check_reconciliation(tables, manifest, report)
+    check_moj_reconciliation(tables, manifest, report)
 
     payload = {
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),

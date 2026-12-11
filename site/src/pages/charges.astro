@@ -26,11 +26,21 @@ import * as Plot from "@observablehq/plot";
 import { OOCD_STYLE, CHARGE_STYLE } from "../lib/palette";
 import {
   BASIS_LABELS,
+  MOJ_PRESENT,
+  courtOutcome,
+  courtOutcomes,
   financialYears,
   forceOffenceSubgroupYear,
   forceOffenceYear,
   forces,
   latestYear,
+  periodLabel,
+  periodsOf,
+  prisonAdmission,
+  prisonAdmissions,
+  prisonPopulation,
+  prisonersHeld,
+  remandAdmissions,
 } from "../lib/data";
 import { OUTCOME_22_COMPULSORY_FROM } from "../lib/annotations";
 
@@ -464,6 +474,447 @@ const COURT_URL =
 
 const title = "Charges and court demand";
 const description = `Where charging has grown since ${BASELINE}, by offence group and offence subgroup, nationally and for each of the ${forces.length} forces, with out of court resolution alongside.`;
+
+/* --------------------------------------------------------------------------
+ * The Ministry of Justice panels
+ *
+ * Three panels that follow theft past the point where the Home Office data
+ * stops. They read a second source, described in docs/METHODOLOGY.md, and they
+ * are drawn only when that source is in the build: it arrives with the first
+ * quarterly refresh that fetches it, and until then the page says so.
+ *
+ * The periods are derived rather than typed. The court series counts years
+ * ending in June and the admissions series counts calendar years, so the two
+ * never name the same period, and the page prints each label as its own
+ * publication wrote it. The gap between the earlier and later period is the
+ * same four years the rest of the page uses, taken from the page's own
+ * baseline rather than set here a second time.
+ * ----------------------------------------------------------------------- */
+const PERIOD_GAP =
+  Number(latestYear.slice(0, 4)) - Number(BASELINE.slice(0, 4));
+
+const courtPeriods = periodsOf(courtOutcomes);
+const admissionPeriods = periodsOf(
+  prisonAdmissions.filter((row) => /^\d{4}$/.test(row.period))
+);
+const admissionQuarters = periodsOf(
+  prisonAdmissions.filter((row) => /^\d{4}Q[1-4]$/.test(row.period))
+);
+const populationPeriods = periodsOf(prisonPopulation);
+
+const latestCourt = courtPeriods[courtPeriods.length - 1] ?? "";
+const earlierCourt = String(Number(latestCourt) - PERIOD_GAP);
+const latestAdmission = admissionPeriods[admissionPeriods.length - 1] ?? "";
+const earlierAdmission = String(Number(latestAdmission) - PERIOD_GAP);
+const latestQuarter = admissionQuarters[admissionQuarters.length - 1] ?? "";
+const earlierQuarter = latestQuarter
+  ? `${Number(latestQuarter.slice(0, 4)) - 1}${latestQuarter.slice(4)}`
+  : "";
+
+/**
+ * The June snapshots that sit beside the two court years.
+ *
+ * June rather than the most recent snapshot, because the point of the last
+ * step is to stand next to the same two years as the steps before it. The most
+ * recent snapshot of any month is reported separately, in the prose, where it
+ * can be labelled with its own date.
+ */
+const earlierSnapshot = `${earlierCourt}-06`;
+const latestSnapshot = `${latestCourt}-06`;
+const newestSnapshot = populationPeriods[populationPeriods.length - 1] ?? "";
+
+const shoplifting = subgroups.find((entry) => entry.subgroup === "Shoplifting");
+
+/** A step in the chain, with everything a reader needs to place it. */
+interface Step {
+  step: string;
+  source: string;
+  unit: string;
+  earlier: number | null;
+  later: number | null;
+  earlierLabel: string;
+  laterLabel: string;
+  /**
+   * A count that sits inside the step above it rather than after it. The
+   * chain the brief sets out runs charge to prison place, and a bar for a
+   * subset would read as another stage in that chain. It stays in the table,
+   * where a column says what it is.
+   */
+  subset?: boolean;
+}
+
+const courtLabel = (period: string) => periodLabel(courtOutcomes, period);
+const admissionLabel = (period: string) => periodLabel(prisonAdmissions, period);
+const populationLabel = (period: string) => periodLabel(prisonPopulation, period);
+
+function courtSteps(offenceSet: "theft" | "shoplifting"): Step[] {
+  return (
+    [
+      ["Prosecuted", "proceeded_against"],
+      ["Convicted", "convicted"],
+      ["Immediate custody", "immediate_custody"],
+      ["Custody of 12 months or less", "custody_12_months_or_less"],
+    ] as const
+  ).map(([step, measure]) => ({
+    step,
+    source: "Criminal Justice Statistics Quarterly",
+    unit:
+      measure === "custody_12_months_or_less"
+        ? "defendants, inside the step above"
+        : "defendants",
+    subset: measure === "custody_12_months_or_less",
+    earlier: courtOutcome(earlierCourt, offenceSet, measure),
+    later: courtOutcome(latestCourt, offenceSet, measure),
+    earlierLabel: courtLabel(earlierCourt),
+    laterLabel: courtLabel(latestCourt),
+  }));
+}
+
+function chargeStep(entry: { baseCharge: number; latestCharge: number } | undefined): Step[] {
+  if (!entry) return [];
+  return [
+    {
+      step: "Charged or summonsed",
+      source: "Home Office outcomes open data",
+      unit: "offences",
+      earlier: entry.baseCharge,
+      later: entry.latestCharge,
+      earlierLabel: BASELINE,
+      laterLabel: latestYear,
+    },
+  ];
+}
+
+const prisonSteps: Step[] = [
+  {
+    step: "Sentenced admissions",
+    source: "Offender management statistics quarterly",
+    unit: "admissions",
+    earlier: prisonAdmission(earlierAdmission, "theft", "immediate_custodial_sentence"),
+    later: prisonAdmission(latestAdmission, "theft", "immediate_custodial_sentence"),
+    earlierLabel: admissionLabel(earlierAdmission),
+    laterLabel: admissionLabel(latestAdmission),
+  },
+  {
+    step: "Remand admissions",
+    source: "Offender management statistics quarterly",
+    unit: "admissions",
+    earlier: remandAdmissions(earlierAdmission, "theft"),
+    later: remandAdmissions(latestAdmission, "theft"),
+    earlierLabel: admissionLabel(earlierAdmission),
+    laterLabel: admissionLabel(latestAdmission),
+  },
+  {
+    step: "Prisoners held",
+    source: "Offender management statistics quarterly",
+    unit: "prisoners on one day",
+    earlier: prisonersHeld(earlierSnapshot, "theft"),
+    later: prisonersHeld(latestSnapshot, "theft"),
+    earlierLabel: populationLabel(earlierSnapshot),
+    laterLabel: populationLabel(latestSnapshot),
+  },
+];
+
+const theftSteps: Step[] = [...chargeStep(theft), ...courtSteps("theft"), ...prisonSteps];
+const shopliftingSteps: Step[] = [
+  ...chargeStep(shoplifting),
+  ...courtSteps("shoplifting"),
+];
+
+/** Long form for the chart: one bar per step and period. */
+const chainOnly = (steps: Step[]) => steps.filter((entry) => !entry.subset);
+
+const stepBars = (steps: Step[]) =>
+  chainOnly(steps).flatMap((entry) => [
+    { step: entry.step, when: "Earlier", label: entry.earlierLabel, value: entry.earlier },
+    { step: entry.step, when: "Latest", label: entry.laterLabel, value: entry.later },
+  ]);
+
+/**
+ * Round tick values covering nought to the largest bar.
+ *
+ * Plot's `ticks` is a hint: ask a linear scale for four and it will still
+ * choose a round step and draw six if six is rounder. Six labels fit the wide
+ * rendering and collide in the narrow one, where they ran together into an
+ * unreadable string. Naming the values settles it for both. A sparse axis
+ * costs nothing here, because every bar carries its own figure.
+ */
+const roundTicks = (largest: number, intervals = 3): number[] => {
+  if (!(largest > 0)) return [0];
+  const rough = largest / intervals;
+  const magnitude = 10 ** Math.floor(Math.log10(rough));
+  const step =
+    [1, 2, 2.5, 5, 10].map((factor) => factor * magnitude).find((value) => value >= rough) ??
+    magnitude * 10;
+  const values: number[] = [];
+  for (let value = 0; value <= largest + step / 1000; value += step) values.push(value);
+  return values;
+};
+
+const stepPlot = (steps: Step[], title: string) => {
+  const bars = stepBars(steps).filter(
+    (bar): bar is typeof bar & { value: number } => bar.value !== null
+  );
+  return renderPlot(
+    {
+      ...PLOT_BASE,
+      width: 1120,
+      height: Math.max(240, chainOnly(steps).length * 72 + 70),
+      marginLeft: 210,
+      // The value sits to the right of its bar, and the longest bar reaches
+      // the end of the scale, so the margin has to hold the whole label.
+      marginRight: 60,
+      x: {
+        label: "Count",
+        grid: true,
+        tickFormat: (d: number) => n(d),
+        ticks: roundTicks(Math.max(...bars.map((bar) => bar.value))),
+      },
+      y: { label: null, domain: ["Earlier", "Latest"], axis: null },
+      fy: { label: null, domain: chainOnly(steps).map((entry) => entry.step) },
+      color: {
+        domain: ["Earlier", "Latest"],
+        range: ["var(--period-earlier)", "var(--period-later)"],
+        legend: false,
+      },
+      marks: [
+        Plot.barX(bars, { fy: "step", y: "when", x: "value", fill: "when" }),
+        Plot.text(bars, {
+          fy: "step",
+          y: "when",
+          x: "value",
+          text: (bar: { value: number }) => n(bar.value),
+          dx: 6,
+          textAnchor: "start",
+          fill: "var(--ink-1)",
+          fontSize: 11,
+        }),
+        Plot.ruleX([0], { stroke: "var(--rule-strong)" }),
+      ],
+    },
+    {
+      title,
+      description:
+        "A pair of bars for each step, the earlier period above the later one. " +
+        "The steps are separate counts from three publications and are not one " +
+        "group of people followed through the system.",
+    }
+  );
+};
+
+const theftStepPlot = MOJ_PRESENT ? stepPlot(theftSteps, "Theft, from charge to custody") : "";
+const shopliftingStepPlot = MOJ_PRESENT
+  ? stepPlot(shopliftingSteps, "Shoplifting, from charge to custody")
+  : "";
+
+const stepRows = (steps: Step[]) =>
+  steps.map((entry) => ({
+    step: entry.step,
+    source: entry.source,
+    unit: entry.unit,
+    earlier: entry.earlier === null ? "not published" : n(entry.earlier),
+    later: entry.later === null ? "not published" : n(entry.later),
+    earlierLabel: entry.earlierLabel,
+    laterLabel: entry.laterLabel,
+  }));
+
+/**
+ * The arithmetic the brief asks for, stated as arithmetic.
+ *
+ * Sentenced admissions roughly doubled while the number held barely moved.
+ * That follows from the length of the sentences, not from any policy claim,
+ * and the sentence below says only what the two figures do.
+ */
+const heldAgainstAdmissions = (() => {
+  const sentenced = prisonSteps.find((entry) => entry.step === "Sentenced admissions")!;
+  const held = prisonSteps.find((entry) => entry.step === "Prisoners held")!;
+  const admissionsBefore = sentenced.earlier;
+  const admissionsAfter = sentenced.later;
+  const heldBefore = held.earlier;
+  const heldAfter = held.later;
+  if (
+    admissionsBefore === null ||
+    admissionsAfter === null ||
+    heldBefore === null ||
+    heldAfter === null ||
+    admissionsBefore === 0 ||
+    heldBefore === 0
+  ) {
+    return "";
+  }
+  const admissionGrowth = ((admissionsAfter - admissionsBefore) / admissionsBefore) * 100;
+  const heldGrowth = ((heldAfter - heldBefore) / heldBefore) * 100;
+  return (
+    `Admissions under an immediate custodial sentence for theft moved from ` +
+    `${n(admissionsBefore)} in ${sentenced.earlierLabel} to ${n(admissionsAfter)} in ` +
+    `${sentenced.laterLabel}, ${riseOrFall(admissionGrowth)}. The number held on one day ` +
+    `moved from ${n(heldBefore)} in ${held.earlierLabel} to ${n(heldAfter)} in ` +
+    `${held.laterLabel}, ${riseOrFall(heldGrowth)}. A place is occupied for as long ` +
+    `as the sentence is served, so a year's admissions fill fewer places the shorter the ` +
+    `sentences are. Of the ${n(courtOutcome(latestCourt, "theft", "immediate_custody") ?? 0)} ` +
+    `immediate custodial sentences for theft in ${courtLabel(latestCourt)}, ` +
+    `${n(courtOutcome(latestCourt, "theft", "custody_12_months_or_less") ?? 0)} were of twelve ` +
+    `months or less.`
+  );
+})();
+
+/* --- Panel 2: the churn calculator -------------------------------------- */
+
+/**
+ * The published average custodial sentence length is not in this build.
+ *
+ * The brief is explicit that it must be a published figure rather than one
+ * computed from the data tool's own columns, and gov.uk is not reachable from
+ * the build container, so there is nothing to take it from. The input is left
+ * empty and the panel says what is missing. An invented default would have
+ * produced a number on the screen that looked like an answer.
+ */
+const PUBLISHED_ACSL_MONTHS: number | null = null;
+
+const SHARE_SERVED_OPTIONS = [
+  { value: 1 / 3, label: "One third", note: "Sentencing Act 2026 release point, from 1 October 2026" },
+  { value: 0.4, label: "40 per cent", note: "An alternative release point" },
+  { value: 0.5, label: "50 per cent", note: "An alternative release point" },
+];
+
+const churnPayload = {
+  sentences: courtOutcome(latestCourt, "theft", "immediate_custody"),
+  sentencesLabel: courtLabel(latestCourt),
+  acsl: PUBLISHED_ACSL_MONTHS,
+  shares: SHARE_SERVED_OPTIONS.map((option) => option.value),
+};
+
+/* --- Panel 4: remand and women ------------------------------------------ */
+
+const REMAND_TYPES = [
+  { key: "remand_untried", label: "Untried" },
+  { key: "remand_convicted_unsentenced", label: "Convicted, unsentenced" },
+];
+
+const remandSeries = admissionPeriods.flatMap((period) =>
+  REMAND_TYPES.map((type) => ({
+    period,
+    label: admissionLabel(period),
+    type: type.label,
+    value: prisonAdmission(period, "theft", type.key),
+  }))
+).filter((row): row is typeof row & { value: number } => row.value !== null);
+
+const remandPlot = MOJ_PRESENT
+  ? renderPlot(
+      {
+        ...PLOT_BASE,
+        width: 1120,
+        height: 300,
+        marginLeft: 64,
+        // The labels are calendar years, which read as numeric strings. The
+        // bars are one per year, so the scale is a band and saying so is what
+        // Plot asks for.
+        x: { label: null, tickRotate: -35, type: "band" },
+        y: { label: null, grid: true, tickFormat: (d: number) => n(d) },
+        color: {
+          domain: REMAND_TYPES.map((type) => type.label),
+          range: ["var(--series-1)", "var(--series-oocd)"],
+          legend: false,
+        },
+        marks: [
+          Plot.barY(remandSeries, {
+            x: "label",
+            y: "value",
+            fill: "type",
+            order: REMAND_TYPES.map((type) => type.label),
+          }),
+          Plot.ruleY([0], { stroke: "var(--rule-strong)" }),
+        ],
+      },
+      {
+        title: "Theft remand admissions by remand type",
+        description:
+          "Stacked bars by calendar year, untried below and convicted but unsentenced above. These are admissions, not people: one person admitted twice is two admissions.",
+      }
+    )
+  : "";
+
+/** The female share of two series that count different things. */
+const femaleShares = [
+  ...courtPeriods.map((period) => {
+    const female = courtOutcome(period, "theft", "immediate_custody", "Female");
+    const all = courtOutcome(period, "theft", "immediate_custody");
+    return {
+      period,
+      label: courtLabel(period),
+      year: Number(period.slice(0, 4)),
+      series: "Immediate custody, defendants",
+      share: female !== null && all ? (female / all) * 100 : null,
+    };
+  }),
+  ...admissionPeriods.map((period) => {
+    const female = remandAdmissions(period, "theft", "Female");
+    const all = remandAdmissions(period, "theft");
+    return {
+      period,
+      label: admissionLabel(period),
+      year: Number(period.slice(0, 4)),
+      series: "Remand admissions",
+      share: female !== null && all ? (female / all) * 100 : null,
+    };
+  }),
+].filter((row): row is typeof row & { share: number } => row.share !== null);
+
+const FEMALE_SERIES = ["Immediate custody, defendants", "Remand admissions"];
+const FEMALE_YEARS = Array.from(new Set(femaleShares.map((row) => row.year))).sort();
+
+const femalePlot = MOJ_PRESENT
+  ? renderPlot(
+      {
+        ...PLOT_BASE,
+        width: 1120,
+        height: 300,
+        marginLeft: 64,
+        // The two series run over different kinds of period. Drawn against
+        // their period labels on a band scale they were laid end to end and
+        // read as a single run of twenty three periods, which is not what
+        // they are. Against years they sit where they belong in time, and
+        // the two shares can be read against each other, which is the
+        // comparison the panel is for. Each dot sits at the year its period
+        // ends in: calendar 2025 at 2025, year ending June 2026 at 2026.
+        x: {
+          label: null,
+          type: "linear",
+          tickFormat: (d: number) => String(d),
+          ticks: FEMALE_YEARS.length,
+        },
+        y: {
+          label: null,
+          grid: true,
+          domain: [0, Math.max(20, ...femaleShares.map((row) => row.share)) * 1.1],
+          tickFormat: (d: number) => `${d.toFixed(0)}%`,
+        },
+        color: {
+          domain: FEMALE_SERIES,
+          range: ["var(--series-1)", "var(--series-oocd)"],
+          legend: false,
+        },
+        marks: [
+          Plot.dot(femaleShares, { x: "year", y: "share", fill: "series", r: 4 }),
+          Plot.ruleY([0], { stroke: "var(--rule-strong)" }),
+        ],
+      },
+      {
+        title: "The female share of theft immediate custody and of theft remand admissions",
+        description:
+          "A dot for each period and series, placed at the year its period ends in. The two series count different things over different periods and are drawn together only to compare the shares, never to be added.",
+      }
+    )
+  : "";
+
+const quarterComparison = {
+  later: remandAdmissions(latestQuarter, "theft"),
+  earlier: remandAdmissions(earlierQuarter, "theft"),
+  laterLabel: admissionLabel(latestQuarter),
+  earlierLabel: admissionLabel(earlierQuarter),
+};
+
 ---
 
 <Layout title={title} description={description} wide>
@@ -661,6 +1112,347 @@ const description = `Where charging has grown since ${BASELINE}, by offence grou
     }}
   />
 
+  <h2 id="h-custody">From charge to custody</h2>
+
+  {
+    !MOJ_PRESENT && (
+      <p>
+        These three panels read a second source, the Ministry of Justice court
+        and prison statistics. That source is not in this build. It is fetched
+        by the quarterly refresh, and the panels are drawn from the first build
+        after it runs. Nothing on the rest of this page depends on it.
+      </p>
+    )
+  }
+
+  {
+    MOJ_PRESENT && (
+      <>
+        <p>
+          The Home Office data on this page stops at the outcome. What follows
+          comes from two Ministry of Justice publications, and it follows theft
+          as far as a prison place. Theft here is offence group 04. Shoplifting
+          is offence 46, theft from shops, which sits inside it.
+        </p>
+
+        <p>
+          <strong>These steps are separate counts, not one group of people
+          followed through the system.</strong> Each is published by a different
+          collection, over a different period, and counts a different thing: the
+          first counts offences, the court steps count defendants, the admission
+          steps count admissions, and the last counts prisoners on one day. A
+          person can appear in one step and not the next, or twice in the same
+          one, and nothing here traces an individual from a charge to a cell.
+        </p>
+
+        <Figure
+          title="Theft, from charge to custody"
+          subtitle={`Earlier period against latest. Each step carries its own source and period.`}
+          plot={theftStepPlot}
+          description="A pair of bars for each step, the earlier period above the later one."
+          annotationIds={["offence-subgroups-restructured"]}
+          table={{
+            wide: true,
+            wrapText: true,
+            caption: "Theft, each step with its source, period and counting unit",
+            columns: [
+              { key: "step", label: "Step" },
+              { key: "earlierLabel", label: "Earlier period" },
+              { key: "earlier", label: "Earlier", numeric: true },
+              { key: "laterLabel", label: "Later period" },
+              { key: "later", label: "Later", numeric: true },
+              { key: "unit", label: "Counting unit" },
+              { key: "source", label: "Source" },
+            ],
+            rows: stepRows(theftSteps),
+          }}
+        >
+          <ul class="legend" aria-label="Series" slot="legend">
+            <li>
+              <svg class="legend__swatch" viewBox="0 0 20 14" aria-hidden="true" focusable="false">
+                <rect x="2" y="2" width="16" height="10" fill="var(--period-earlier)" />
+              </svg>
+              <span>Earlier period</span>
+            </li>
+            <li>
+              <svg class="legend__swatch" viewBox="0 0 20 14" aria-hidden="true" focusable="false">
+                <rect x="2" y="2" width="16" height="10" fill="var(--period-later)" />
+              </svg>
+              <span>Latest period</span>
+            </li>
+          </ul>
+        </Figure>
+
+        <Figure
+          title="Shoplifting, from charge to custody"
+          subtitle="The prison steps are not drawn here: prison admissions and the prison population are published by offence group, so theft from shops cannot be separated from the rest of theft."
+          plot={shopliftingStepPlot}
+          description="A pair of bars for each step, the earlier period above the later one."
+          table={{
+            wide: true,
+            wrapText: true,
+            caption: "Shoplifting, each step with its source, period and counting unit",
+            columns: [
+              { key: "step", label: "Step" },
+              { key: "earlierLabel", label: "Earlier period" },
+              { key: "earlier", label: "Earlier", numeric: true },
+              { key: "laterLabel", label: "Later period" },
+              { key: "later", label: "Later", numeric: true },
+              { key: "unit", label: "Counting unit" },
+              { key: "source", label: "Source" },
+            ],
+            rows: stepRows(shopliftingSteps),
+          }}
+        >
+          <ul class="legend" aria-label="Series" slot="legend">
+            <li>
+              <svg class="legend__swatch" viewBox="0 0 20 14" aria-hidden="true" focusable="false">
+                <rect x="2" y="2" width="16" height="10" fill="var(--period-earlier)" />
+              </svg>
+              <span>Earlier period</span>
+            </li>
+            <li>
+              <svg class="legend__swatch" viewBox="0 0 20 14" aria-hidden="true" focusable="false">
+                <rect x="2" y="2" width="16" height="10" fill="var(--period-later)" />
+              </svg>
+              <span>Latest period</span>
+            </li>
+          </ul>
+        </Figure>
+
+        {heldAgainstAdmissions && <p>{heldAgainstAdmissions}</p>}
+
+        {
+          newestSnapshot && newestSnapshot !== latestSnapshot && (
+            <p>
+              {prisonersHeld(newestSnapshot, "theft") === null
+                ? `The most recent snapshot is ${populationLabel(newestSnapshot)}, and the figure for theft was not published.`
+                : `The most recent snapshot is ${populationLabel(newestSnapshot)}, when ${n(prisonersHeld(newestSnapshot, "theft") ?? 0)} prisoners were held for theft offences.`}
+              {" "}That count includes every custody type, remand as well as
+              sentenced, so it is larger than a figure for sentenced prisoners
+              alone.
+            </p>
+          )
+        }
+
+        <h2 id="h-churn">How many places a year of sentences uses</h2>
+
+        <p>
+          A prison place is occupied for as long as the part of the sentence
+          served in custody lasts. A year of sentences therefore fills a number
+          of places that depends on how long those sentences are, and the
+          arithmetic below sets that out. It is illustrative arithmetic and
+          nothing more: it ignores time on remand, recall, home detention
+          curfew, and the difference between a sentence passed and a sentence
+          served in full.
+        </p>
+
+        <form class="calculator" id="churn">
+          <div class="calculator__row">
+            <label for="churn-sentences">Immediate custodial sentences a year</label>
+            <input
+              type="number"
+              id="churn-sentences"
+              name="sentences"
+              min="0"
+              step="1"
+              value={churnPayload.sentences ?? ""}
+            />
+            <p class="small">
+              Theft offences, {churnPayload.sentencesLabel}, from the Criminal
+              Justice Statistics Quarterly data on this page.
+            </p>
+          </div>
+
+          <div class="calculator__row">
+            <label for="churn-length">Average custodial sentence length, months</label>
+            <input
+              type="number"
+              id="churn-length"
+              name="length"
+              min="0"
+              step="0.1"
+              value={churnPayload.acsl ?? ""}
+              placeholder="not filled in"
+            />
+            <p class="small">
+              Left empty on purpose. This has to be a published average, and no
+              published figure for theft is in this build, so the calculator
+              cannot fill it in without inventing one. Type a published figure
+              here to use it.
+            </p>
+          </div>
+
+          <fieldset class="calculator__row">
+            <legend>Share of the sentence served in custody</legend>
+            {
+              SHARE_SERVED_OPTIONS.map((option, index) => (
+                <label class="calculator__choice">
+                  <input
+                    type="radio"
+                    name="share"
+                    value={option.value}
+                    checked={index === 0}
+                  />
+                  <span>
+                    {option.label}. <span class="note">{option.note}.</span>
+                  </span>
+                </label>
+              ))
+            }
+            <p class="small">
+              The default is the release point set by the Sentencing Act 2026
+              from 1 October 2026 (House of Commons Library, CBP-10974). No
+              other commencement date is stated here.
+            </p>
+          </fieldset>
+
+          <div class="calculator__out" id="churn-out" aria-live="polite">
+            <p class="tile__label">Prison places in use on an average day</p>
+            <p class="tile__value" id="churn-places">Fill in a sentence length</p>
+            <p class="tile__note" id="churn-churn">
+              Admissions and releases a year appear here once a sentence length
+              is filled in.
+            </p>
+          </div>
+        </form>
+
+        <p class="small">
+          Places in use on an average day are sentences a year multiplied by the
+          average custodial sentence length in months, multiplied by the share
+          served in custody, divided by twelve. Admissions and releases a year
+          are the number of sentences: in a steady state a place is filled and
+          emptied once per sentence, so the same number of people arrive and
+          leave. No cost figures are given.
+        </p>
+
+        <h2 id="h-remand">Remand, and women</h2>
+
+        <p>
+          Two counts that the steps above fold together. Both are admissions
+          rather than people, and both are published by offence group, so theft
+          here includes theft from shops and cannot be split from it.
+        </p>
+
+        <Figure
+          title="Theft remand admissions by remand type"
+          subtitle="Calendar years. Admissions, not people."
+          plot={remandPlot}
+          description="Stacked bars by calendar year, untried below and convicted but unsentenced above."
+          table={{
+            caption: "Theft remand admissions by remand type and calendar year",
+            columns: [
+              { key: "label", label: "Year" },
+              { key: "untried", label: "Untried", numeric: true },
+              { key: "unsentenced", label: "Convicted, unsentenced", numeric: true },
+              { key: "total", label: "Both types", numeric: true },
+            ],
+            rows: admissionPeriods.map((period) => ({
+              label: admissionLabel(period),
+              untried: n(prisonAdmission(period, "theft", "remand_untried") ?? 0),
+              unsentenced: n(
+                prisonAdmission(period, "theft", "remand_convicted_unsentenced") ?? 0
+              ),
+              total: n(remandAdmissions(period, "theft") ?? 0),
+            })),
+          }}
+        >
+          <ul class="legend" aria-label="Remand type" slot="legend">
+            {
+              REMAND_TYPES.map((type, index) => (
+                <li>
+                  <svg class="legend__swatch" viewBox="0 0 20 14" aria-hidden="true" focusable="false">
+                    <rect
+                      x="2"
+                      y="2"
+                      width="16"
+                      height="10"
+                      fill={index === 0 ? "var(--series-1)" : "var(--series-oocd)"}
+                    />
+                  </svg>
+                  <span>{type.label}</span>
+                </li>
+              ))
+            }
+          </ul>
+        </Figure>
+
+        {
+          quarterComparison.later !== null && quarterComparison.earlier !== null && (
+            <p>
+              In the most recent quarter, {quarterComparison.laterLabel}, there
+              were {n(quarterComparison.later)} theft remand admissions, against{" "}
+              {n(quarterComparison.earlier)} in {quarterComparison.earlierLabel},{" "}
+              {moreOrFewer(quarterComparison.later - quarterComparison.earlier)}.
+            </p>
+          )
+        }
+
+        <Figure
+          title="The female share of two theft counts"
+          subtitle="Immediate custody counts defendants over years ending in June. Remand admissions count admissions over calendar years. They are shown together as shares, never added."
+          plot={femalePlot}
+          description="A dot for each period and series, placed at the year its period ends in."
+          table={{
+            caption: "Female and male theft immediate custody and remand admissions",
+            columns: [
+              { key: "label", label: "Period" },
+              { key: "series", label: "Count" },
+              { key: "female", label: "Female", numeric: true },
+              { key: "male", label: "Male", numeric: true },
+              { key: "share", label: "Female share", numeric: true },
+            ],
+            rows: [
+              ...courtPeriods.map((period) => ({
+                label: courtLabel(period),
+                series: "Immediate custody, defendants",
+                female: n(courtOutcome(period, "theft", "immediate_custody", "Female") ?? 0),
+                male: n(courtOutcome(period, "theft", "immediate_custody", "Male") ?? 0),
+                share: `${(
+                  ((courtOutcome(period, "theft", "immediate_custody", "Female") ?? 0) /
+                    (courtOutcome(period, "theft", "immediate_custody") || 1)) *
+                  100
+                ).toFixed(1)}%`,
+              })),
+              ...admissionPeriods.map((period) => ({
+                label: admissionLabel(period),
+                series: "Remand admissions",
+                female: n(remandAdmissions(period, "theft", "Female") ?? 0),
+                male: n(remandAdmissions(period, "theft", "Male") ?? 0),
+                share: `${(
+                  ((remandAdmissions(period, "theft", "Female") ?? 0) /
+                    (remandAdmissions(period, "theft") || 1)) *
+                  100
+                ).toFixed(1)}%`,
+              })),
+            ],
+          }}
+        >
+          <ul class="legend" aria-label="Count" slot="legend">
+            <li>
+              <svg class="legend__swatch" viewBox="0 0 20 14" aria-hidden="true" focusable="false">
+                <circle cx="10" cy="7" r="5" fill="var(--series-1)" />
+              </svg>
+              <span>Immediate custody, defendants</span>
+            </li>
+            <li>
+              <svg class="legend__swatch" viewBox="0 0 20 14" aria-hidden="true" focusable="false">
+                <circle cx="10" cy="7" r="5" fill="var(--series-oocd)" />
+              </svg>
+              <span>Remand admissions</span>
+            </li>
+          </ul>
+        </Figure>
+
+        <p>
+          What happened at the end of those remand periods is not shown. The
+          outcomes of remand are published in a separate Criminal Justice
+          Statistics data tool, which is not in this build.
+        </p>
+      </>
+    )
+  }
+
   <h2 id="h-forces">Any force</h2>
 
   <p>
@@ -796,6 +1588,45 @@ const description = `Where charging has grown since ${BASELINE}, by offence grou
 
   <h2>Notes on this page</h2>
   <GeneralNotes />
+
+  <script>
+    // The churn calculator. Progressive enhancement: with JavaScript off the
+    // form is still readable, the figures it starts from are in the page, and
+    // the arithmetic is written out in the paragraph underneath, so a reader
+    // can do it themselves. Nothing here is fetched and nothing is stored.
+    const form = document.getElementById("churn") as HTMLFormElement | null;
+    const places = document.getElementById("churn-places");
+    const churn = document.getElementById("churn-churn");
+
+    if (form && places && churn) {
+      const n = (value: number) => Math.round(value).toLocaleString("en-GB");
+
+      const update = () => {
+        const data = new FormData(form);
+        const sentences = Number(data.get("sentences"));
+        const months = Number(data.get("length"));
+        const share = Number(data.get("share"));
+
+        if (!sentences || !months || !share) {
+          places.textContent = "Fill in a sentence length";
+          churn.textContent =
+            "Admissions and releases a year appear here once a sentence length is filled in.";
+          return;
+        }
+
+        const used = (sentences * months * share) / 12;
+        places.textContent = n(used);
+        churn.textContent =
+          `About ${n(sentences)} admissions and ${n(sentences)} releases a year ` +
+          `fill those places. Illustrative arithmetic: it ignores time on remand, ` +
+          `recall and home detention curfew.`;
+      };
+
+      form.addEventListener("input", update);
+      form.addEventListener("submit", (event) => event.preventDefault());
+      update();
+    }
+  </script>
 
   <script type="application/json" id="force-data" set:html={JSON.stringify(forcePayload)} is:inline></script>
 

@@ -56,6 +56,17 @@
   --series-1: #52514e;
   --series-national: #45433c;
 
+  /* An earlier period against the latest one, on the step charts on /charges.
+     This comparison is ordered, not categorical, so it is one neutral at two
+     levels rather than two hues. Borrowing two of the resolution hues would
+     make a colour mean "adult caution" on four pages and "year ending June
+     2022" on a fifth, which is the reason --series-oocd was given a hue of
+     its own. The latest period is always the higher contrast of the two.
+     check-series-palette.mjs validates the pair: 3:1 each against
+     --surface-1, and Delta E 5 between them under all three vision models. */
+  --period-earlier: #8c887a;
+  --period-later: #45433c;
+
   /* The out of court types drawn as one series, for /charges, where the
      comparison is charge against out of court and the series dimension is the
      offence group rather than the resolution type. It is a hue of its own
@@ -118,6 +129,8 @@
     --series-1: #c3c2b7;
     --series-oocd: #b989e0;
     --series-national: #c3c2b7;
+    --period-earlier: #7c796d;
+    --period-later: #c3c2b7;
 
   }
 }
@@ -165,6 +178,8 @@
   --series-1: #c3c2b7;
   --series-oocd: #b989e0;
   --series-national: #c3c2b7;
+  --period-earlier: #7c796d;
+  --period-later: #c3c2b7;
 
 }
 
@@ -947,4 +962,80 @@ tbody tr:last-child th {
   .plot-narrow {
     display: block;
   }
+}
+
+/* The churn calculator on /charges. A form rather than a set of controls in a
+   figure, because it produces a figure of its own rather than redrawing one.
+   The output block reuses the tile type scale so a reader does not have to
+   learn a second way of reading a number on the same page. */
+.calculator {
+  display: grid;
+  gap: 1.1rem;
+  grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+  background: var(--surface-1);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  padding: 1.2rem;
+  margin: 1.5rem 0 1rem;
+}
+
+.calculator__row,
+.calculator fieldset.calculator__row {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+
+.calculator label,
+.calculator legend {
+  display: block;
+  font-family: var(--font-ui);
+  font-size: 0.75rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+  margin: 0 0 0.4rem;
+  padding: 0;
+}
+
+.calculator input[type="number"] {
+  width: 100%;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  padding: 0.45rem 0.55rem;
+  color: var(--ink-1);
+  background: var(--surface-2);
+  border: 1px solid var(--rule-strong);
+  border-radius: 4px;
+}
+
+/* Written to beat ".calculator label", which is one class and one type and
+   so wins against a single class. The field labels are set as small caps on
+   purpose; a radio label is a sentence and has to stay in sentence case. */
+.calculator label.calculator__choice {
+  display: flex;
+  gap: 0.5rem;
+  align-items: baseline;
+  text-transform: none;
+  letter-spacing: normal;
+  font-size: 0.85rem;
+  color: var(--ink-2);
+  margin: 0 0 0.35rem;
+}
+
+.calculator label.calculator__choice .note {
+  color: var(--ink-3);
+}
+
+.calculator label.calculator__choice input {
+  flex: 0 0 auto;
+}
+
+.calculator .small {
+  margin: 0.45rem 0 0;
+}
+
+.calculator__out {
+  align-self: start;
 }

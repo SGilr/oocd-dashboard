@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""Resolve and download the Home Office open data files, and write the manifest.
+"""Resolve and download the source files, and write the manifest.
+
+Two publishers. The Home Office open data tables are the spine of the site: one
+landing page, one series, every financial year. The Ministry of Justice files
+added in December 2026 are a second source, read only by the theft and custody
+panels on /charges, and they are described in etl/moj_sources.py.
 
 The landing page is hardcoded. The asset URLs are not, because they change at
 every quarterly release. The page is parsed, the current asset URLs are
@@ -9,10 +14,15 @@ each file came from, when it was retrieved and what its SHA256 was.
 Raw files are gitignored. The manifest is committed, so anyone can rebuild
 data/raw/ and confirm they hold the same bytes we did.
 
+gov.uk is not reachable from the development container, so this script runs
+for real only in the quarterly refresh on GitHub Actions. Everything that can
+be tested without the network is a pure function over page HTML.
+
 Usage:
     python etl/fetch.py --dry-run      list what was discovered, download nothing
     python etl/fetch.py                download everything and write the manifest
     python etl/fetch.py --from 2018    restrict to financial years starting 2018
+    python etl/fetch.py --only moj     fetch one publisher rather than both
 """
 
 from __future__ import annotations
@@ -36,6 +46,13 @@ from common import (  # noqa: E402
     normalise_financial_year,
     resolve_data_root,
     write_json,
+)
+from moj_sources import (  # noqa: E402
+    MOJ_SOURCES,
+    MojAsset,
+    MojSource,
+    discover as discover_moj,
+    link_titles,
 )
 
 LANDING_PAGE = (
@@ -366,31 +383,30 @@ def download(
     }
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--dry-run",
-        action="store_true",
-        help="print what was discovered on the landing page, download nothing",
-    )
-    parser.add_argument(
-        "--from",
-        dest="from_year",
-        type=int,
-        default=EARLIEST_FINANCIAL_YEAR_START,
-        help="earliest financial year start to download, default 2014",
-    )
-    parser.add_argument(
-        "--data-root",
-        default=None,
-        help="data directory to write into. Defaults to data/.",
-    )
-    args = parser.parse_args()
-    paths = resolve_data_root(args.data_root)
+def _publisher_of(kind: str) -> str:
+    """Which publisher a manifest entry came from, read from its kind."""
+    return "moj" if kind.startswith("moj_") else "home-office"
 
-    session = requests.Session()
-    session.headers.update({"User-Agent": USER_AGENT})
 
+def moj_source_records() -> list[dict]:
+    """One record per Ministry of Justice publication, for the manifest."""
+    return [
+        {
+            "publisher": "Ministry of Justice",
+            "provenance": source.kind,
+            "landing_page": source.landing_page,
+            "licence": "Open Government Licence v3.0",
+            "series": source.description,
+            "period_kind": source.period_kind,
+            "tables": list(source.tables),
+            "notes": source.notes,
+        }
+        for source in MOJ_SOURCES
+    ]
+
+
+def fetch_home_office(session, args, paths, previous_manifest: dict) -> list[dict] | None:
+    """Discover and download the Home Office series. None means stop."""
     print(f"Reading the landing page: {LANDING_PAGE}")
     response = session.get(LANDING_PAGE, timeout=REQUEST_TIMEOUT_SECONDS)
     response.raise_for_status()
@@ -442,40 +458,230 @@ def main() -> int:
             "discover_assets in etl/fetch.py rather than hardcoding asset URLs.",
             file=sys.stderr,
         )
-        return 2
+        return None
+
+    if args.dry_run:
+        return []
+
+    entries: list[dict] = []
+    print("\nDownloading:")
+    for asset in selected:
+        entries.append(
+            download(
+                session,
+                asset,
+                _existing_entry(previous_manifest, asset.filename),
+                paths.raw,
+            )
+        )
+    return entries
+
+
+def _moj_entry(asset: MojAsset, source: MojSource, target: Path) -> dict:
+    """A manifest entry for one Ministry of Justice file.
+
+    The shape matches a Home Office entry wherever the two can mean the same
+    thing, so anything reading the manifest for a filename or a checksum does
+    not have to know which publisher a file came from. Everything that cannot
+    mean the same thing, above all the period, is named rather than forced
+    into `financial_year`: these files count years ending in June, calendar
+    years and one day's snapshot, and writing any of those into a field called
+    financial_year would be a lie that reads as a tidy-up.
+    """
+    return {
+        "kind": asset.kind,
+        "filename": asset.filename,
+        "title": asset.title,
+        "section": source.description,
+        "financial_year": None,
+        "financial_years": [],
+        "period_kind": source.period_kind,
+        "tables": list(source.tables),
+        "landing_page": source.landing_page,
+        "url": asset.url,
+        "retrieved_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "size_bytes": target.stat().st_size,
+        "sha256": sha256_of(target),
+        "reused_local_copy": False,
+    }
+
+
+def fetch_moj(session, args, paths, previous_manifest: dict) -> list[dict] | None:
+    """Discover and download the Ministry of Justice files. None means stop.
+
+    One file is wanted from each publication, and taking the wrong one would be
+    worse than taking none: the pages carry several files whose titles differ
+    by a word. A source that matches nothing, or matches more than one file,
+    stops the run and prints every data file title on the page, so the
+    descriptor in etl/moj_sources.py can be corrected against what is actually
+    published rather than guessed at again.
+    """
+    entries: list[dict] = []
+    pages: dict[str, str] = {}
+
+    for source in MOJ_SOURCES:
+        if source.landing_page not in pages:
+            print(f"\nReading the publication page: {source.landing_page}")
+            response = session.get(source.landing_page, timeout=REQUEST_TIMEOUT_SECONDS)
+            response.raise_for_status()
+            pages[source.landing_page] = response.text
+            time.sleep(REQUEST_DELAY_SECONDS)
+        html = pages[source.landing_page]
+
+        matched = discover_moj(html, source)
+        print(f"\n{source.kind}: {len(matched)} matched")
+        for asset in matched:
+            print(f"  {asset.title}")
+            print(f"      {asset.url}")
+
+        if len(matched) != 1:
+            print(
+                f"\nERROR: {source.kind} matched {len(matched)} files on "
+                f"{source.landing_page}, and exactly one is needed. The data "
+                "files linked from that page are:",
+                file=sys.stderr,
+            )
+            for title in link_titles(html):
+                print(f"  {title}", file=sys.stderr)
+            print(
+                "Update the descriptor in etl/moj_sources.py to match the "
+                "published title. Do not hardcode an asset URL: they change at "
+                "every release.",
+                file=sys.stderr,
+            )
+            return None
+
+        if args.dry_run:
+            continue
+
+        asset = matched[0]
+        previous = _existing_entry(previous_manifest, asset.filename)
+        target = paths.raw / asset.filename
+        if previous and target.exists() and sha256_of(target) == previous.get("sha256") \
+                and previous.get("url") == asset.url:
+            print(f"  unchanged, keeping local copy: {asset.filename}")
+            entry = dict(previous)
+            entry["reused_local_copy"] = True
+            entries.append(entry)
+            continue
+
+        print(f"  downloading: {asset.filename}")
+        paths.raw.mkdir(parents=True, exist_ok=True)
+        response = session.get(asset.url, stream=True, timeout=REQUEST_TIMEOUT_SECONDS)
+        response.raise_for_status()
+        partial = target.with_suffix(target.suffix + ".part")
+        with partial.open("wb") as handle:
+            for chunk in response.iter_content(CHUNK_BYTES):
+                handle.write(chunk)
+        partial.replace(target)
+        time.sleep(REQUEST_DELAY_SECONDS)
+        entries.append(_moj_entry(asset, source, target))
+
+    return entries
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="print what was discovered on the landing page, download nothing",
+    )
+    parser.add_argument(
+        "--from",
+        dest="from_year",
+        type=int,
+        default=EARLIEST_FINANCIAL_YEAR_START,
+        help="earliest financial year start to download, default 2014",
+    )
+    parser.add_argument(
+        "--data-root",
+        default=None,
+        help="data directory to write into. Defaults to data/.",
+    )
+    parser.add_argument(
+        "--only",
+        choices=("all", "home-office", "moj"),
+        default="all",
+        help="which publisher to fetch. Both by default. Use one when a page "
+        "has changed and you are working out what it now says, rather than "
+        "re-downloading the other publisher's files to find out.",
+    )
+    args = parser.parse_args()
+    paths = resolve_data_root(args.data_root)
+    session = requests.Session()
+    session.headers.update({"User-Agent": USER_AGENT})
+
+    previous_manifest = load_manifest(paths.manifest)
+    entries: list[dict] = []
+    sources: list[dict] = []
+
+    if args.only in ("all", "home-office"):
+        home_office = fetch_home_office(session, args, paths, previous_manifest)
+        if home_office is None:
+            return 2
+        entries.extend(home_office)
+        sources.append(
+            {
+                "publisher": "Home Office",
+                "provenance": "home_office_open_data",
+                "landing_page": LANDING_PAGE,
+                "licence": "Open Government Licence v3.0",
+                "series": "Police recorded crime and outcomes open data tables",
+            }
+        )
+
+    if args.only in ("all", "moj"):
+        ministry = fetch_moj(session, args, paths, previous_manifest)
+        if ministry is None:
+            return 2
+        entries.extend(ministry)
+        sources.extend(moj_source_records())
 
     if args.dry_run:
         print("\nDry run, nothing downloaded.")
         return 0
 
-    previous_manifest = load_manifest(paths.manifest)
-    entries: list[dict] = []
-    print("\nDownloading:")
-    for asset in selected:
-        entry = download(
-            session,
-            asset,
-            _existing_entry(previous_manifest, asset.filename),
-            paths.raw,
+    if args.only != "all":
+        # One publisher was asked for, so the other publisher's entries are
+        # carried over rather than dropped. Dropping them would make the next
+        # transform fail on files that are still on disk and still correct.
+        kept = [
+            entry
+            for entry in previous_manifest.get("files", [])
+            if _publisher_of(entry.get("kind", "")) != args.only
+        ]
+        entries.extend(kept)
+        sources.extend(
+            record
+            for record in previous_manifest.get("sources", [])
+            if record.get("publisher") not in {s["publisher"] for s in sources}
         )
-        entries.append(entry)
 
     manifest = {
+        # Kept at the top level, and kept to the Home Office value, because the
+        # whole site rests on that series: validate.py decides whether to run
+        # the reconciliation checks on it, and the site renders a warning
+        # banner on anything else. The Ministry of Justice files feed three
+        # panels on one page, and their own provenance is in `sources`.
         "provenance": "home_office_open_data",
         "landing_page": LANDING_PAGE,
         "licence": "Open Government Licence v3.0",
         "attribution": (
             "Contains public sector information licensed under the Open "
-            "Government Licence v3.0. Source: Home Office, police recorded "
-            "crime and outcomes open data tables."
+            "Government Licence v3.0. Sources: Home Office, police recorded "
+            "crime and outcomes open data tables; Ministry of Justice, "
+            "Criminal Justice Statistics Quarterly and Offender Management "
+            "Statistics Quarterly."
         ),
+        "sources": sources,
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "earliest_financial_year_requested": args.from_year,
         "files": sorted(entries, key=lambda e: e["filename"]),
     }
     write_json(paths.manifest, manifest)
     print(f"\nWrote {paths.manifest}")
-    print(f"  {len(entries)} files, provenance home_office_open_data")
+    print(f"  {len(entries)} files from {len(sources)} publications")
     return 0
 
 
