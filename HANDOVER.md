@@ -352,11 +352,19 @@ workflow name. "Automatically delete head branches" is off, which is why eleven
 merged branches are still on the remote; they can be deleted from the branches
 page. Both of these have to be done in the GitHub UI.
 
-**The Single Justice Procedure figure on `/charges` is a fixed quotation.** It
-cites the open magistrates' caseload at the end of June 2026 from Criminal court
-statistics quarterly: April to June 2026, published 24 September 2026. The
-sentence names the edition and date so it stays correct as newer editions appear,
-but it should be updated when one does.
+**The court caseload figure on `/charges` is a fixed quotation.** It cites the
+open magistrates' caseload at the end of September 2026 from Criminal court
+statistics quarterly: July to September 2026, published 10 December 2026. It is
+deliberately one dated sentence rather than a chart or a figure that updates
+itself, and the sentence names its edition and date so it stays accurate until
+somebody reads a newer one and updates it by hand.
+
+The next edition is due in March 2027, and the Ministry of Justice plans to bring
+in new magistrates' caseload data from then, so the series may change rather than
+simply extend. Read the new edition before assuming the figures are comparable.
+Note also that an edition revises the quarter before it: this one put the June
+2026 caseload at 381,635, against the 380,230 its own edition had published, so
+quoting a figure from an older edition is quoting a superseded number.
 
 Two older tidy ups:
 
