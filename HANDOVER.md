@@ -1,7 +1,8 @@
 # Handover
 
-Written 26 August 2026, at the end of the build. For whoever picks this up
-next, including its author in six months.
+Written 26 August 2026, at the end of the build. Updated 11 December 2026,
+when the prison capacity page was retired and the charges page took its place.
+For whoever picks this up next, including its author in six months.
 
 ## What this is
 
@@ -11,7 +12,9 @@ convened with De Montfort University and the East Midlands Policing Academic
 Collaboration.
 
 It shows volume, share, mix and change over time for the 43 territorial forces
-and British Transport Police, from 2014/15 to 2025/26, from one source.
+and British Transport Police, from 2014/15 to 2025/26, from one source. Since
+December 2026 it also shows the charge count beside it, by offence group and
+offence subgroup, on `/charges`.
 
 It says nothing about whether those decisions were right, consistent,
 proportionate or effective. No published national dataset supports that claim.
@@ -29,6 +32,8 @@ of effectiveness should read it first.
 | Source data | Home Office police recorded crime and outcomes open data tables |
 | Canonical methodology | `docs/METHODOLOGY.md`, which the site renders |
 | Caveats | `etl/annotations.yml`, the single source of truth |
+| Offence subgroup names | `etl/offence_subgroups.yml`, every published spelling mapped by hand |
+| Reconciliation targets | `etl/reconciliation.yml`, each naming the file edition it describes |
 | Deployment notes | `docs/DEPLOYMENT.md` |
 
 ## Changing something
@@ -42,7 +47,7 @@ cd oocd-dashboard
 
 # Python, for the extract
 python3 -m venv .venv && .venv/bin/pip install -e ".[dev]"
-.venv/bin/python -m pytest etl/tests -q          # 143 tests
+.venv/bin/python -m pytest etl/tests -q          # 194 tests
 
 # Site
 cd site && npm ci && npm run build               # output in site/dist
@@ -61,6 +66,62 @@ cd site && OOCD_DATA_ROOT=../data/fixture npm run build
 A fixture build puts a red banner on every page saying the figures are
 invented, and the fixture tree is gitignored in full, so invented numbers
 cannot reach `data/processed/`. Never publish one.
+
+## Where this leaves it, December 2026
+
+Five pages: the overview, compare forces, charges and courts, methodology and
+data, plus one per force.
+
+**The prison capacity page is gone.** It asked whether out of court resolutions
+could relieve the prison estate and could not answer. Two of its five parameters
+carried no published value, its own arithmetic needed about 240,000 additional
+resolutions to free 1,000 places against an annual volume of 226,300, and fines
+are 77 per cent of sentencing, so the decision bears on court demand far more
+than on prison places. The finding is written up in `docs/METHODOLOGY.md` under
+"Prison capacity (retired December 2026)", naming the last commit that carried
+the page. `/capacity` redirects to `/charges` through `site/public/_redirects`,
+which Cloudflare reads from the asset directory the same way it reads `_headers`.
+There is also an unmerged `handover/capacity-page` branch holding a standalone
+kit of that page. It is the only copy outside git history.
+
+**`/charges` replaced it.** Charges, outcome type 1, beside out of court
+resolutions, from 2021/22, which is the first year outcome 22 recording was
+compulsory and so the first year the out of court column means what it means
+now. On the published data, charges run 364,820 to 550,331, up 185,511 or
+51 per cent, and theft offences are 94,565 of that. Within theft, shoplifting
+alone is 83,463, which is 45 per cent of the entire national growth in charges.
+The page describes the movement and stops there. It says in its own words that
+it cannot say what caused the change, and cannot say whether any of these cases
+could have been resolved out of court, because the published data carries no
+eligibility field and nothing in it records the gravity assessment a decision
+rests on.
+
+**A new derived table, `force_offence_subgroup_year`.** The subgroup inside each
+offence group, on both count bases, with and without fraud. Every published
+spelling is mapped by hand in `etl/offence_subgroups.yml`, and a spelling the
+registry does not list fails the build rather than falling into an "other"
+bucket. That mapping is load bearing, not ceremonial. A survey across all twelve
+years found four changes the files do not announce: two renamings, which drawn
+naively give one series ending in 2015/16 and a second starting in 2016/17 side
+by side, and two counting changes that must not be merged. The live data shows
+why: "Residential burglary" and "Domestic burglary" both appear in 2025/26, with
+10,341 charges and 10. Treating them as synonyms would double count. `validate.py`
+checks the subgroups sum exactly to the group table for every force, year and
+basis.
+
+**Three table fixes that apply to every page.** A `<caption>` takes the width of
+its table, so inside the horizontal scroll box it showed its first few words and
+cut the rest off, where no amount of scrolling brought it back as wrapped text.
+It is now a paragraph above the box, with the table pointing at it for its
+accessible name. `tbody tr:last-child` cleared the bottom border on `td` but not
+on the row's `th`, leaving a stub of rule under the first column of the last row.
+And a long source URL has nothing to break at, so it pushed the methodology page
+sideways on a phone.
+
+Fixtures use short offence names, so they will not catch a table running off the
+edge. `/charges` was checked against the published data at 1280 px and 390 px in
+both themes, and the screenshots in `docs/screenshots/` are built from published
+data for that reason. If you change a table, look at it on real figures.
 
 ## How the pipeline works
 
@@ -235,7 +296,18 @@ permissions: read and write permissions, and permission for Actions to create
 pull requests. Without both it does the work and fails at the last step.
 
 You can run it by hand from the Actions tab. It was tested that way on
-26 August 2026 and correctly opened nothing, the tables being unchanged.
+26 August 2026 and correctly opened nothing, the tables being unchanged, and
+again on 9 December 2026, when it brought in the subgroup table.
+
+It takes one input, `survey_only`. With it set, the refresh is skipped and the
+run only reports every offence subgroup spelling in every year, which is what
+`etl/offence_subgroups.yml` is maintained from. Use it when the Home Office
+restructures the tables, or from anywhere without access to gov.uk.
+
+It decides whether anything changed by comparing the figures, not the file
+timestamps, so a rerun that downloads the same data opens nothing. It does not
+commit `data/validation-report.json`, which is why that file drifts out of date
+on `main`. See Outstanding.
 
 
 **When the first 2026/27 data arrives.** It will be the first to carry outcomes
@@ -253,7 +325,40 @@ You can run it by hand from the Actions tab. It was tested that way on
 
 ## Outstanding
 
-Nothing blocking. Two tidy ups:
+Nothing blocking the site. In rough order of how much they matter:
+
+**Four reconciliation targets are stale, and the published total check is
+running as a floor only.** Every target in `etl/reconciliation.yml` names the
+file edition it describes. Four of them describe
+`prc-outcomes-open-data-mar2026-tables-230726.xlsx` while the extract now reads
+the 22 October 2026 edition, so the derived totals sit 5 to 9 per cent above the
+target and the check degrades from exact to a floor. It still passes, and it is
+reported in the validation flags each run. Restoring the exact check means
+reading the current bulletin and updating the four targets. This is the one item
+that weakens the traceability claim the whole site rests on, so it is worth
+doing before the next publication.
+
+**`data/validation-report.json` on `main` disagrees with `main`'s own figures.**
+Greater Manchester 2025/26 reads 21,076 in the committed report against 20,907
+in the data, and the report does not carry the `reconciliation` check at all. The
+site renders this file, so the published validation is out of date. The refresh
+workflow regenerates it but does not commit it. Either make the workflow commit
+it, or stop publishing it.
+
+**Repository settings.** `main` has no branch protection. Requiring the `ETL` and
+`Site` checks would stop a red commit reaching the live site, which deploys on
+every push. Those are the job names inside the "Checks" workflow, not the
+workflow name. "Automatically delete head branches" is off, which is why eleven
+merged branches are still on the remote; they can be deleted from the branches
+page. Both of these have to be done in the GitHub UI.
+
+**The Single Justice Procedure figure on `/charges` is a fixed quotation.** It
+cites the open magistrates' caseload at the end of June 2026 from Criminal court
+statistics quarterly: April to June 2026, published 24 September 2026. The
+sentence names the edition and date so it stays correct as newer editions appear,
+but it should be updated when one does.
+
+Two older tidy ups:
 
 The four GitHub Actions in the workflows target Node 20 and are being forced
 onto Node 24. A warning, not a failure. Bump `actions/checkout`,
