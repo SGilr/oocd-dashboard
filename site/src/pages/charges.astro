@@ -784,6 +784,285 @@ const churnPayload = {
   shares: SHARE_SERVED_OPTIONS.map((option) => option.value),
 };
 
+/* --- Panel 5: where the growth stops ------------------------------------- */
+
+/**
+ * One step of the chain as a movement rather than a level.
+ *
+ * Panel 1 draws the counts. This draws the change in each count, which is a
+ * different question: not how big each step is, but how far the growth at the
+ * front of the chain reaches down it. The movements are derived from the same
+ * steps, so the two panels cannot drift apart.
+ */
+interface Movement {
+  step: string;
+  unit: string;
+  source: string;
+  earlier: number;
+  later: number;
+  change: number;
+  changePct: number;
+  earlierLabel: string;
+  laterLabel: string;
+}
+
+const movementOf = (entry: Step): Movement | null => {
+  // A step with a suppressed figure at either end has no movement, and a step
+  // that started at nought has no percentage. Neither is drawn rather than
+  // being drawn as zero.
+  if (entry.earlier === null || entry.later === null || entry.earlier === 0) return null;
+  return {
+    step: entry.step,
+    unit: entry.unit,
+    source: entry.source,
+    earlier: entry.earlier,
+    later: entry.later,
+    change: entry.later - entry.earlier,
+    changePct: ((entry.later - entry.earlier) / entry.earlier) * 100,
+    earlierLabel: entry.earlierLabel,
+    laterLabel: entry.laterLabel,
+  };
+};
+
+const attenuation: Movement[] = chainOnly(theftSteps)
+  .map(movementOf)
+  .filter((entry): entry is Movement => entry !== null);
+
+/** The out of court route over the same years, which is not part of the chain. */
+const oocdMovement =
+  theft && theft.baseOocd > 0
+    ? {
+        earlier: theft.baseOocd,
+        later: theft.latestOocd,
+        change: theft.latestOocd - theft.baseOocd,
+        changePct: ((theft.latestOocd - theft.baseOocd) / theft.baseOocd) * 100,
+        earlierShare: (theft.baseOocd / (theft.baseOocd + theft.baseCharge)) * 100,
+        laterShare: (theft.latestOocd / (theft.latestCharge + theft.latestOocd)) * 100,
+      }
+    : null;
+
+/** Short sentences as a share of immediate custody, at each end of the span. */
+const shortShare = (() => {
+  const custody = theftSteps.find((entry) => entry.step === "Immediate custody");
+  const short = theftSteps.find((entry) => entry.step === "Custody of 12 months or less");
+  if (!custody || !short) return null;
+  if (custody.earlier === null || custody.later === null) return null;
+  if (short.earlier === null || short.later === null) return null;
+  if (custody.earlier === 0 || custody.later === 0) return null;
+  return {
+    earlier: (short.earlier / custody.earlier) * 100,
+    later: (short.later / custody.later) * 100,
+    earlierCount: short.earlier,
+    laterCount: short.later,
+    earlierLabel: short.earlierLabel,
+    laterLabel: short.laterLabel,
+    changePct: short.earlier === 0 ? null : ((short.later - short.earlier) / short.earlier) * 100,
+  };
+})();
+
+/**
+ * Round tick values spanning a set of changes, always including nought.
+ *
+ * roundTicks above starts at nought and climbs. A change can be negative, so
+ * this one covers the range in both directions and keeps nought on the axis,
+ * because nought is where a change stops being growth.
+ */
+const spanTicks = (values: number[], intervals = 5): number[] => {
+  const low = Math.min(0, ...values);
+  const high = Math.max(0, ...values);
+  const extent = high - low;
+  if (!(extent > 0)) return [0];
+  const rough = extent / intervals;
+  const magnitude = 10 ** Math.floor(Math.log10(rough));
+  const step =
+    [1, 2, 2.5, 5, 10].map((factor) => factor * magnitude).find((value) => value >= rough) ??
+    magnitude * 10;
+  const ticks: number[] = [];
+  for (
+    let value = Math.floor(low / step) * step;
+    value <= high + step / 1000;
+    value += step
+  ) {
+    ticks.push(Math.round(value * 1000) / 1000);
+  }
+  return ticks;
+};
+
+/**
+ * "rose from 22 per cent to 16 per cent", or "stayed at about 42 per cent".
+ *
+ * Two shares that round to the same whole number have not risen or fallen,
+ * whatever the unrounded figures do, and a sentence saying they fell while
+ * printing the same number twice is simply wrong on the page.
+ */
+const shareMove = (from: number, to: number) => {
+  const earlier = Math.round(from);
+  const later = Math.round(to);
+  if (earlier === later) return `stayed at about ${earlier} per cent`;
+  return `${later > earlier ? "rose" : "fell"} from ${earlier} per cent to ${later} per cent`;
+};
+
+/**
+ * The sentences under the chart, built here rather than in the markup.
+ *
+ * Every direction word is derived, for the same reason every figure is. A
+ * paragraph that says "a rise of" beside a negative number, or "both routes
+ * grew" beside a fall, is a published claim the data contradicts. These read
+ * correctly whichever way the next refresh moves.
+ */
+const growthSummary = (() => {
+  if (attenuation.length === 0) return null;
+  const ordered = [...attenuation].sort((a, b) => b.changePct - a.changePct);
+  const fastest = ordered[0];
+  const slowest = ordered[ordered.length - 1];
+  if (fastest.step === slowest.step) return null;
+  return (
+    `The largest change was ${fastest.step.toLowerCase()}, ` +
+    `${riseOrFall(fastest.changePct)}. The smallest was ` +
+    `${slowest.step.toLowerCase()}, ${riseOrFall(slowest.changePct)}.`
+  );
+})();
+
+const oocdSentence = (() => {
+  if (!oocdMovement || !theft) return null;
+  const chargeChange = theft.latestCharge - theft.baseCharge;
+  const both =
+    chargeChange > 0 && oocdMovement.change >= 0
+      ? " Both routes grew, so the rise in charges was not a transfer away from " +
+        "out of court resolution."
+      : "";
+  return (
+    `Out of court resolutions for theft went from ${n(oocdMovement.earlier)} in ` +
+    `${BASELINE} to ${n(oocdMovement.later)} in ${latestYear}, ` +
+    `${riseOrFall(oocdMovement.changePct)}. Charges went from ` +
+    `${n(theft.baseCharge)} to ${n(theft.latestCharge)} over the same years, ` +
+    `${riseOrFall(change(theft.baseCharge, theft.latestCharge))}. The out of ` +
+    `court share of theft resolutions ` +
+    `${shareMove(oocdMovement.earlierShare, oocdMovement.laterShare)}.${both}`
+  );
+})();
+
+const shortSentence = (() => {
+  if (!shortShare) return null;
+  const count = shortShare.laterCount - shortShare.earlierCount;
+  // The count and the share can move in opposite directions, and often do:
+  // short custody can rise while falling as a share, because immediate
+  // custody rose faster. Stating the count first and the share second keeps
+  // that readable instead of looking like a contradiction.
+  return (
+    `Custody of twelve months or less moved by ${extraOrFewer(count, "sentences")} ` +
+    `between ${shortShare.earlierLabel} and ${shortShare.laterLabel}, ` +
+    `${riseOrFall(shortShare.changePct)}. As a share of theft immediate custody ` +
+    `it ${shareMove(shortShare.earlier, shortShare.later)}. A place is occupied ` +
+    `for as long as the part of the sentence served in custody lasts, so a ` +
+    `change in the number of short sentences moves the number of places far ` +
+    `less than the same change in long ones.`
+  );
+})();
+
+const attenuationPlot =
+  MOJ_PRESENT && attenuation.length > 0
+    ? renderPlot(
+        {
+          ...PLOT_BASE,
+          width: 1120,
+          height: Math.max(240, attenuation.length * 54 + 70),
+          marginLeft: 210,
+          marginRight: 70,
+          x: {
+            label: "Change, per cent",
+            grid: true,
+            // A hyphen is not a minus sign, and every other figure on this
+            // site uses the real one.
+            tickFormat: (d: number) => `${d < 0 ? "−" : ""}${Math.abs(d).toFixed(0)}%`,
+            ticks: spanTicks(attenuation.map((entry) => entry.changePct)),
+          },
+          y: { label: null, domain: attenuation.map((entry) => entry.step) },
+          marks: [
+            Plot.barX(attenuation, {
+              y: "step",
+              x: "changePct",
+              fill: "var(--series-1)",
+            }),
+            // Every label sits to the right of nought, never to the left of
+            // the bar. Anchored to the end of a falling bar it ran back into
+            // the step names, because a small fall ends close to nought and
+            // the names end there too. The sign is in the text.
+            Plot.text(attenuation, {
+              y: "step",
+              x: (entry: Movement) => Math.max(entry.changePct, 0),
+              text: (entry: Movement) => pct(entry.changePct),
+              dx: 6,
+              textAnchor: "start",
+              fill: "var(--ink-1)",
+              fontSize: 11,
+            }),
+            Plot.ruleX([0], { stroke: "var(--rule-strong)" }),
+          ],
+        },
+        {
+          title: "Change in each step of the theft chain",
+          description:
+            "A bar for each step, showing how much that count changed between " +
+            "its own earlier period and its own latest one. The steps come " +
+            "from three collections whose years end at different points, so " +
+            "the spans are about four years each but do not align exactly.",
+        }
+      )
+    : "";
+
+/**
+ * The places the additional sentences imply, against the change actually
+ * published.
+ *
+ * The arithmetic is panel 2's, applied to the growth rather than to the whole.
+ * The lengths are stated as assumptions and are not published figures: no
+ * published average custodial sentence length for theft is in this build. The
+ * observed change sits beside them because it does not agree with any of them,
+ * and a modelled figure published on its own, next to data that contradicts
+ * it, would be the more misleading of the two.
+ */
+const ASSUMED_LENGTHS_MONTHS = [2, 3, 4, 6];
+
+const placesFromGrowth = (() => {
+  const custody = attenuation.find((entry) => entry.step === "Immediate custody");
+  const held = attenuation.find((entry) => entry.step === "Prisoners held");
+  if (!custody || !held) return null;
+  const share = SHARE_SERVED_OPTIONS[0];
+  // Places filled by growth only means anything where there was growth. A
+  // negative row in this table would read as a prison place in use below
+  // nought, which is not a thing.
+  if (custody.change <= 0) {
+    return {
+      grew: false as const,
+      opening:
+        `Immediate custodial sentences for theft did not rise between ` +
+        `${custody.earlierLabel} and ${custody.laterLabel}: they moved by ` +
+        `${signed(custody.change)}. There is no growth here to convert into ` +
+        `prison places, so the arithmetic below is not drawn.`,
+    };
+  }
+  return {
+    grew: true as const,
+    opening:
+      `The arithmetic above this section, applied to the growth rather than ` +
+      `to the whole: ${n(custody.change)} additional immediate custodial ` +
+      `sentences a year between ${custody.earlierLabel} and ` +
+      `${custody.laterLabel}, at the ${share.label.toLowerCase()} release ` +
+      `point. No published average custodial sentence length for theft is in ` +
+      `this build, so the lengths below are stated as assumptions and are not ` +
+      `published figures.`,
+    observed:
+      `The published figure moved by ${signed(held.change)}. The number of ` +
+      `people held for theft on one day went from ${n(held.earlier)} in ` +
+      `${held.earlierLabel} to ${n(held.later)} in ${held.laterLabel}.`,
+    rows: ASSUMED_LENGTHS_MONTHS.map((months) => ({
+      months: `${months} months`,
+      places: n(Math.round((custody.change * months * share.value) / 12)),
+    })),
+  };
+})();
+
 /* --- Panel 4: remand and women ------------------------------------------ */
 
 const REMAND_TYPES = [
@@ -1117,10 +1396,12 @@ const quarterComparison = {
   {
     !MOJ_PRESENT && (
       <p>
-        These three panels read a second source, the Ministry of Justice court
-        and prison statistics. That source is not in this build. It is fetched
-        by the quarterly refresh, and the panels are drawn from the first build
-        after it runs. Nothing on the rest of this page depends on it.
+        The panels below read a second source, the Ministry of Justice court
+        and prison statistics: theft from charge to custody, how many prison
+        places a year of sentences uses, where the growth in each count stops,
+        and remand. That source is not in this build. It is fetched by the
+        quarterly refresh, and the panels are drawn from the first build after
+        it runs. Nothing on the rest of this page depends on it.
       </p>
     )
   }
@@ -1325,6 +1606,107 @@ const quarterComparison = {
           emptied once per sentence, so the same number of people arrive and
           leave. No cost figures are given.
         </p>
+
+        <h2 id="h-growth">Where the growth stops</h2>
+
+        {
+          attenuation.length > 0 ? (
+            <>
+              <p>
+                The counts above did not all move by the same amount. The chart
+                below is the same chain as the first one on this page, drawn as
+                the change in each count rather than its size.
+                {growthSummary ? ` ${growthSummary}` : ""}
+              </p>
+
+              <Figure
+                title="Change in each step of the theft chain"
+                subtitle="Each step against its own earlier period. The spans are about four years each and do not align exactly."
+                plot={attenuationPlot}
+                description="A bar for each step, showing how much that count changed."
+                table={{
+                  wide: true,
+                  wrapText: true,
+                  caption: "Change in each step of the theft chain, with the periods compared",
+                  columns: [
+                    { key: "step", label: "Step" },
+                    { key: "earlierLabel", label: "Earlier period" },
+                    { key: "earlier", label: "Earlier", numeric: true },
+                    { key: "laterLabel", label: "Later period" },
+                    { key: "later", label: "Later", numeric: true },
+                    { key: "change", label: "Change", numeric: true },
+                    { key: "changePct", label: "Change, per cent", numeric: true },
+                    { key: "unit", label: "Counting unit" },
+                  ],
+                  rows: attenuation.map((entry) => ({
+                    step: entry.step,
+                    earlierLabel: entry.earlierLabel,
+                    earlier: n(entry.earlier),
+                    laterLabel: entry.laterLabel,
+                    later: n(entry.later),
+                    change: signed(entry.change),
+                    changePct: pct(entry.changePct),
+                    unit: entry.unit,
+                  })),
+                }}
+              />
+
+              <p>
+                The steps count different things over different periods, so
+                these are changes in separate counts and not the progress of
+                one group of people through the system. What they show is how
+                far a change at the front of the chain reaches down it.
+              </p>
+
+              {oocdSentence && <p>{oocdSentence}</p>}
+
+              {shortSentence && <p>{shortSentence}</p>}
+
+              {placesFromGrowth && (
+                <>
+                  <h3>What the additional sentences imply, and what was published</h3>
+
+                  <p>{placesFromGrowth.opening}</p>
+
+                  {placesFromGrowth.grew && (
+                    <>
+                      <DataTable
+                        caption="Places in use on an average day, if the additional sentences average each of four assumed lengths"
+                        columns={[
+                          { key: "months", label: "Sentence length" },
+                          { key: "places", label: "Places in use", numeric: true },
+                        ]}
+                        rows={placesFromGrowth.rows}
+                      />
+
+                      <p>{placesFromGrowth.observed}</p>
+
+                      <p>
+                        The arithmetic does not agree with the published figure.
+                        That is expected rather than surprising, and it is the
+                        reason both are shown. The population figure counts
+                        everyone held for theft on one day, remand as well as
+                        sentenced, while the arithmetic counts only sentences. A
+                        sentence passed is not a sentence served in full. People
+                        are released and recalled. Somebody can be held for theft
+                        while already serving a sentence for something else. And
+                        the periods are offset by up to six months. A single
+                        figure for the places the growth in charging added would
+                        be the modelled one, published beside data that
+                        contradicts it, so no such figure is given here.
+                      </p>
+                    </>
+                  )}
+                </>
+              )}
+            </>
+          ) : (
+            <p>
+              The movements this panel draws need a figure at both ends of each
+              step, and at least one step is missing one in this build.
+            </p>
+          )
+        }
 
         <h2 id="h-remand">Remand, and women</h2>
 

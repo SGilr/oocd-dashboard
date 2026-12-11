@@ -179,6 +179,34 @@ sentenced prisoners only and gives 6,701 for theft at 30 September 2026. The
 figure on this site is larger because it counts the untried and the convicted
 but unsentenced as well.
 
+### Places implied by a rise in sentences
+
+The panel "Where the growth stops" on `/charges` sets a modelled figure beside
+a published one, and the two do not agree. Both are shown on purpose.
+
+The modelled figure applies the arithmetic from the panel above it to the
+growth rather than to the whole: additional immediate custodial sentences a
+year, multiplied by an assumed average sentence length in months, multiplied by
+the share of the sentence served in custody, divided by twelve. The share is
+the release point set by the Sentencing Act 2026 from 1 October 2026. The
+sentence lengths are stated as assumptions and are not published figures: no
+published average custodial sentence length for theft is in this build, which
+is also why the calculator in the panel above leaves that field empty.
+
+The published figure is the change in the number of people held for a theft
+offence on one day, from the prison population data tool.
+
+They differ, and by a wide margin. The reasons are known rather than
+mysterious. The population figure counts everyone held for theft on the day of
+the snapshot, remand as well as sentenced, while the arithmetic counts only
+sentences. A sentence passed is not a sentence served in full. People are
+released and recalled. Somebody can be held for theft while already serving a
+sentence for another offence. The periods are offset by up to six months.
+
+No single figure for the prison places added by the growth in charging is
+given, because any such figure would be the modelled one, published beside data
+that contradicts it. The page says that where the comparison appears.
+
 ### Reconciliation
 
 Twenty five published values are listed in `etl/reconciliation_moj.yml` with the

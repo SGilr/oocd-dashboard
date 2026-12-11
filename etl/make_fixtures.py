@@ -351,15 +351,39 @@ MOJ_COUNT_SCALES = {
 }
 
 
-def moj_count(rng: random.Random, scale: str) -> int:
-    """An invented count of roughly the right size, ending in 77."""
+# Growth per period, by scale. Flat fixtures hid a whole class of fault: a
+# panel about movement drew nothing to look at, and the wording that describes
+# a rise or a fall was never put the other way round. These trends are not the
+# real ones and are not meant to be. They exist so that every period carries a
+# direction and the panels have something to attenuate.
+MOJ_TREND_PER_PERIOD = {
+    "Proceeded against": 0.06,
+    "Convicted": 0.05,
+    "Sentenced": 0.05,
+    "Immediate custody": 0.07,
+    "Community sentence": -0.02,
+    "remand": 0.03,
+    "sentenced admissions": 0.02,
+    "population": 0.004,
+}
+
+
+def moj_count(rng: random.Random, scale: str, period_index: int = 0) -> int:
+    """An invented count of roughly the right size, ending in 77.
+
+    Every value ends in the same two digits. A column of figures all ending 77
+    is unmistakable at a glance, which is the point: these must never be read
+    as published figures.
+    """
     low, high = MOJ_COUNT_SCALES[scale]
-    return rng.randint(low, high) * 100 + 77
+    base = rng.randint(low, high) * 100
+    grown = base * (1 + MOJ_TREND_PER_PERIOD[scale] * period_index)
+    return max(1, round(grown / 100)) * 100 + 77
 
 
 def generate_moj_court(rng: random.Random, years: list[int]) -> list[list[object]]:
     rows: list[list[object]] = []
-    for year in years:
+    for year_index, year in enumerate(years):
         for group, offences in MOJ_OFFENCE_GROUPS:
             for offence in offences:
                 for sex in MOJ_SEXES:
@@ -380,7 +404,7 @@ def generate_moj_court(rng: random.Random, years: list[int]) -> list[list[object
                                         offence,
                                         band,
                                         measure,
-                                        moj_count(rng, measure),
+                                        moj_count(rng, measure, year_index),
                                     ]
                                 )
     return rows
@@ -396,7 +420,10 @@ def generate_moj_remand(
             for remand_type in ("Untried", "Convicted unsentenced"):
                 rows.append(
                     [group, sex, remand_type]
-                    + [moj_count(rng, "remand") for _ in periods]
+                    + [
+                        moj_count(rng, "remand", index)
+                        for index, _ in enumerate(periods)
+                    ]
                 )
     return rows
 
@@ -408,7 +435,11 @@ def generate_moj_sentenced(
     for group, _ in MOJ_OFFENCE_GROUPS:
         for sex in MOJ_SEXES:
             rows.append(
-                [group, sex] + [moj_count(rng, "sentenced admissions") for _ in periods]
+                [group, sex]
+                + [
+                    moj_count(rng, "sentenced admissions", index)
+                    for index, _ in enumerate(periods)
+                ]
             )
     return rows
 
@@ -427,7 +458,9 @@ def generate_moj_population(
                     # tool withholds any value of two or fewer. The reader must
                     # leave it out of the total rather than read it as zero.
                     suppressed = sex == "Female" and index % 5 == 2
-                    cells.append("[c]" if suppressed else moj_count(rng, "population"))
+                    cells.append(
+                        "[c]" if suppressed else moj_count(rng, "population", index)
+                    )
                 rows.append([establishment, sex, group] + cells)
     return rows
 
