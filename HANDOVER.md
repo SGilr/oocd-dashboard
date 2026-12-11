@@ -291,6 +291,24 @@ Review the manifest first. A changed URL or checksum with unchanged figures
 means the Home Office republished a file, and that is worth understanding
 before merging.
 
+**Which edition the extract reads, and when the next one is due.** The latest
+outcomes open data file is `prc-outcomes-open-data-mar2026-tables-221026.xlsx`,
+the year ending March 2026, published on 22 October 2026. The Home Office gives
+that page's next scheduled update as January 2027, so the scheduled run on
+5 February 2027 is the one that picks it up, and a run before then brings in
+nothing. Releases from other departments do not touch it. The Ministry of
+Justice *Criminal court statistics quarterly* published on 10 December 2026,
+which the court sentence on `/charges` cites, is a separate publication that the
+pipeline does not read.
+
+**The fetch passes over a rolling year.** A file titled "year ending" any month
+other than March overlaps the financial year files, so `etl/fetch.py` leaves it
+out and records the reason, which keeps it visible rather than silently ignored.
+"Outcomes open data, year ending June 2026" appeared on the page in October
+2026; taking it alongside the year ending March 2026 file counted July 2025 to
+March 2026 twice and put April to June 2026 into 2025/26. The quarters a rolling
+year adds arrive in the next year ending March file.
+
 It needs two repository settings, under Settings, Actions, General, Workflow
 permissions: read and write permissions, and permission for Actions to create
 pull requests. Without both it does the work and fails at the last step.
@@ -348,9 +366,12 @@ it, or stop publishing it.
 **Repository settings.** `main` has no branch protection. Requiring the `ETL` and
 `Site` checks would stop a red commit reaching the live site, which deploys on
 every push. Those are the job names inside the "Checks" workflow, not the
-workflow name. "Automatically delete head branches" is off, which is why eleven
-merged branches are still on the remote; they can be deleted from the branches
-page. Both of these have to be done in the GitHub UI.
+workflow name. "Automatically delete head branches" is off, which is why
+thirteen merged branches are still on the remote; they can be deleted from the
+branches page. Two branches that look spare are not: `data/quarterly-refresh` is
+the branch the refresh workflow pushes to, and `handover/capacity-page` is
+unmerged with no pull request and holds the only copy of the standalone capacity
+kit outside the history. Both of these have to be done in the GitHub UI.
 
 **The court caseload figure on `/charges` is a fixed quotation.** It cites the
 open magistrates' caseload at the end of September 2026 from Criminal court
