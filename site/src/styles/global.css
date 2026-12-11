@@ -456,9 +456,17 @@ main {
   margin: 1.5rem 0 2rem;
 }
 
+/* Subgrid, so the label, the figure and the note line up across the row even
+   when one label wraps to two lines and the others do not. Without it a longer
+   label pushes its own figure down and the row reads as a mistake. Every tile
+   on the site is these same three paragraphs, so the span is always 3. */
 .tile {
   background: var(--surface-1);
   padding: 1.1rem 1.2rem 1.2rem;
+  display: grid;
+  grid-template-rows: subgrid;
+  grid-row: span 3;
+  align-content: start;
 }
 
 .tile__label {
