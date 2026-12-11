@@ -313,10 +313,37 @@ It needs two repository settings, under Settings, Actions, General, Workflow
 permissions: read and write permissions, and permission for Actions to create
 pull requests. Without both it does the work and fails at the last step.
 
-The pull request it opens cannot currently be merged, because the ruleset on
-`main` requires checks that a pull request pushed with `GITHUB_TOKEN` never
-gets. See Outstanding, which is the first item there. Settle it before
-5 February 2027.
+**Approve the Checks run on the pull request it opens.** A pull request opened
+with `GITHUB_TOKEN` does get a Checks run, but the run is held in an
+approval-required state and does nothing until a person approves it. Until then
+the `ETL` and `Site` checks never report, and the ruleset on `main` keeps the
+merge blocked. Approve it from the checks box at the foot of the pull request,
+or by opening the run from the Actions tab. The two jobs then run against that
+commit as normal. The pull request body says the same thing, so it is in front
+of you on the day rather than in here.
+
+Two things make this confusing, and both are worth knowing before reading the
+run history. A held run that is never approved is rewritten as a failure when
+the pull request is merged or closed, so all four refresh runs so far read
+`conclusion: failure` with no jobs, no check runs and no logs, as though
+something had gone wrong with the data. Nothing had. And the run list filter
+`status=action_required` does not find them, because `status` is `completed`
+while it is `conclusion` that carries `action_required`. A held run is only
+visible as held while it is still held, which is why this took a rehearsal to
+establish rather than a look at the history.
+
+Measured rather than inferred, on 11 December 2026. A pull request opened by a
+workflow using `GITHUB_TOKEN`, so that the actor matched, produced a Checks run
+reading `conclusion: action_required` with no jobs, while the pull request
+itself read `mergeable: true` and `mergeable_state: blocked`. Approving that run
+then ran both jobs against the same commit: `ETL` and `Site` reported success on
+the head commit, and the pull request moved to `mergeable_state: clean` about
+a minute and a half later. The approval is the whole of the fix, and nothing in
+the workflow needs changing.
+
+Whether an Actions setting could remove the approval step is unverified. The
+Settings, Actions, General endpoints are not reachable from the cloud container
+the site is maintained from, so that one wants a look in the browser.
 
 You can run it by hand from the Actions tab. It was tested that way on
 26 August 2026 and correctly opened nothing, the tables being unchanged, on
@@ -380,31 +407,8 @@ wrong.
 
 ## Outstanding
 
-Nothing blocking the site today, though the first item will block the February
-refresh. That one is the only job here. The rest are settled matters, recorded
-because they look like faults and are not.
-
-**The refresh pull request cannot be merged as things stand.** The ruleset
-requires `ETL` and `Site` on anything merging into `main`, and the refresh pull
-request carries neither. GitHub does not trigger workflows for a push made with
-`GITHUB_TOKEN`, which is why the refresh runs the same checks inside its own run
-and explains that in the pull request body. Those runs belong to the refresh
-workflow rather than to the pull request's head commit, so the required checks
-never report and the merge stays blocked. This is measured, not predicted: the
-head commits of the two refresh pull requests opened so far, #1 and #17, each
-carry exactly one check run, the Cloudflare Workers build, which runs because
-Cloudflare uses its own integration rather than Actions. Neither carries `ETL`
-or `Site`. The next scheduled refresh is 5 February 2027.
-
-Two ways out. Give `.github/workflows/ci.yml` a `workflow_dispatch` trigger and
-have the refresh dispatch it against `data/quarterly-refresh` once the pull
-request exists, which needs `actions: write` on that job. A dispatched run
-should report check runs against that commit, because the restriction is on
-push and pull request events rather than on explicit dispatch, but that wants
-testing with a manual dispatch before February rather than being found out on
-the day. The alternative is to push the refresh branch with a token that is not
-`GITHUB_TOKEN`, which means a stored secret to look after and rotate. The first
-is self contained and is the one to try.
+Nothing blocking the site, and nothing here is a job. These are settled matters,
+recorded because each one looks like a fault and is not.
 
 **The published reconciliation targets for 2025/26 are floors, and that is the
 final answer rather than a job waiting to be done.** Both published targets in
