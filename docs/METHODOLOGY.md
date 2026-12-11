@@ -26,7 +26,10 @@ basis, with the notes that apply to each force visible beside it.
 
 ## Source
 
-One source, used throughout.
+Two publishers. The Home Office data set out here is the source for every page
+except one. A second source, the Ministry of Justice, is used only on
+`/charges`, and is set out under "The Ministry of Justice source" below. The two
+are never combined into a single figure.
 
 Home Office (2026) *Police recorded crime and outcomes open data tables*.
 London: Home Office. Available at:
@@ -89,6 +92,101 @@ records the resolved URL, the retrieval timestamp in Coordinated Universal Time,
 the file size and the SHA256 checksum of the file as downloaded. The raw files
 are not committed. They are rebuilt from the manifest, and the checksums confirm
 that a rebuild produced the same bytes.
+
+## The Ministry of Justice source
+
+Used on `/charges` only, for the panels that follow theft from a charge to a
+prison place. The Home Office data stops at the outcome a force records. What
+happens afterwards, in court and in prison, is published by the Ministry of
+Justice, so the later steps come from there.
+
+Ministry of Justice (2026) *Criminal justice statistics quarterly*. London:
+Ministry of Justice.
+
+Ministry of Justice (2026) *Offender management statistics quarterly*. London:
+Ministry of Justice.
+
+Both are Crown copyright, reused under the Open Government Licence v3.0, and
+both publishers are named in the attribution statement in `DATA-LICENCE.md` and
+in the footer of every page.
+
+### The files
+
+Four files, each recorded in `data/manifest.json` with its resolved URL,
+retrieval timestamp, size and SHA256 checksum, exactly as the Home Office files
+are.
+
+The outcomes by offence data tool extract from Criminal Justice Statistics
+Quarterly gives defendants proceeded against, convicted, sentenced and sentenced
+to immediate custody, by offence and by custodial sentence length band.
+
+Two tables from Offender management statistics quarterly give first receptions
+into prison: table 2.A.8 for remand receptions and table 2.A.12 for receptions
+under an immediate custodial sentence, both by calendar year, and tables 2.Q.7
+and 2.Q.9 for the same two counts by quarter.
+
+The prison population data tool extract gives the population held on one day by
+establishment, sex and offence group.
+
+The extract requires exactly one file to match each publication. If a landing
+page offers two candidates, or none, the run stops and prints every data file
+title on the page, rather than guessing which one was meant.
+
+### Definitions
+
+Theft is offence group "04: Theft offences" as published. Shoplifting is offence
+"46 Theft from Shops", which sits inside that group. Shoplifting is therefore
+part of theft everywhere on the page and is never added to it.
+
+Custody of twelve months or less is sentence length bands 01 to 08 as published.
+That band breakdown exists only in the court data. Prison receptions and the
+prison population are published by offence group, with no sentence length split
+and no separate shoplifting figure, which is why the prison steps are drawn for
+theft and not for shoplifting.
+
+### Differences in period and unit
+
+The four files do not share a period or a unit, and nothing on the page converts
+one into another.
+
+Court figures cover years ending in June. Prison receptions cover calendar
+years, and the quarterly tables cover calendar quarters. The prison population
+is a snapshot on one day, not a period at all.
+
+Court figures count defendants. Receptions count admissions, so one person
+admitted twice in a year is two admissions. The population counts people held on
+the day of the snapshot. The Home Office figure at the head of the chain counts
+offences.
+
+The step charts therefore show separate counts side by side, not one group of
+people followed through the system, and the page says so above the first chart.
+A person can appear in one step and not the next, or twice in the same step.
+
+### Suppressed values
+
+Published tables mark a value withheld for disclosure control as `[c]`. Those
+cells are excluded, never imputed and never read as zero. Where every cell
+making up a total is suppressed the total is recorded as not published rather
+than as zero, and the page prints "not published" in place of a figure. The
+transform reports how many cells were suppressed in each run.
+
+### The population series includes remand
+
+The prison population figures used here are everyone held for a theft offence on
+the day of the snapshot, remand as well as sentenced. They are not comparable
+with the sentenced prisoner counts in Justice in Numbers, which reports
+sentenced prisoners only and gives 6,701 for theft at 30 September 2026. The
+figure on this site is larger because it counts the untried and the convicted
+but unsentenced as well.
+
+### Reconciliation
+
+Twenty five published values are listed in `etl/reconciliation_moj.yml` with the
+figure, the publication it comes from and the table it appears in. The validator
+recomputes each one from the derived tables and reports any that do not match.
+The targets are checked only against a build carrying real data: on a fixture
+build the validator reports that it has skipped them, because the fixtures are
+invented and must never be adjusted to satisfy a target.
 
 ## Definitions
 
@@ -661,6 +759,12 @@ guide*. London: Home Office.
 
 Home Office (2026) *Official crime recording rules for front line officers and
 staff 2026/27*. April update. London: Home Office.
+
+Ministry of Justice (2026) *Criminal justice statistics quarterly*. London:
+Ministry of Justice.
+
+Ministry of Justice (2026) *Offender management statistics quarterly*. London:
+Ministry of Justice.
 
 Ministry of Justice (2026) *Proven reoffending statistics: definitions and
 measurement*. London: Ministry of Justice.

@@ -273,6 +273,193 @@ def sha256_of(path: Path) -> str:
     return digest.hexdigest()
 
 
+# ---------------------------------------------------------------------------
+# Ministry of Justice fixtures
+# ---------------------------------------------------------------------------
+#
+# The Ministry's files are not reachable from the build container, so these
+# stand in for them in every run of the Checks workflow. They have the shape
+# the readers in etl/moj.py expect: the same column headings, the same
+# dimensions, the same suppression marker, the same offence group and offence
+# wording. The numbers are invented, and invented in a way nobody could mistake
+# for the real ones: every count is a multiple of seven and in the hundreds,
+# where the published figures run to tens of thousands and nothing about them
+# is regular.
+
+MOJ_COURT_HEADERS = [
+    "Year",
+    "Sex",
+    "Age group",
+    "Offence group",
+    "Offence",
+    "Custodial sentence length",
+    "Measure",
+    "Count",
+]
+
+MOJ_RECEPTIONS_HEADERS = ["Offence group", "Sex", "Remand type"]
+MOJ_SENTENCED_HEADERS = ["Offence group", "Sex"]
+MOJ_POPULATION_HEADERS = ["Establishment", "Sex", "Offence group"]
+
+# Spelled as the published files spell them, because the readers match the
+# theft definitions on these strings.
+MOJ_OFFENCE_GROUPS = [
+    ("04: Theft offences", ["46 Theft from Shops", "49 Other theft offences"]),
+    ("01: Violence against the person", ["05 Assault"]),
+    ("08: Drug offences", ["92 Possession of drugs"]),
+]
+
+MOJ_MEASURES = [
+    "Proceeded against",
+    "Convicted",
+    "Sentenced",
+    "Immediate custody",
+    # Present in the published file and not used by any panel. It is here so
+    # the coverage report has something to list, which is how an edition that
+    # renames a measure we do use becomes visible.
+    "Community sentence",
+]
+
+MOJ_SENTENCE_BANDS = [
+    "01: Up to and including 1 month",
+    "05: Over 6 months up to and including 9 months",
+    "09: Over 18 months up to and including 2 years",
+]
+
+MOJ_SEXES = ["Female", "Male"]
+MOJ_AGE_GROUPS = ["Juveniles (10-17)", "Adults (18+)"]
+MOJ_ESTABLISHMENTS = ["HMP Fixture North", "HMP Fixture South"]
+
+
+# Every invented count ends in 77. A column of figures all ending in the same
+# two digits is unmistakable at a glance, which is the point: these must never
+# be read as published figures. The magnitudes, unlike the digits, are chosen
+# to be the right shape, because a step chart whose first bar is a thousand
+# times the last tells you nothing about whether the chart works.
+# The ranges do not overlap between court measures, so the invented funnel
+# always descends. Overlapping ranges let convicted land above proceeded
+# against, which draws a chart that rises and so hides a real fault.
+MOJ_COUNT_SCALES = {
+    "Proceeded against": (100, 120),
+    "Convicted": (80, 95),
+    "Sentenced": (70, 85),
+    "Immediate custody": (8, 12),
+    "Community sentence": (20, 40),
+    "remand": (15, 20),
+    "sentenced admissions": (35, 45),
+    "population": (16, 22),
+}
+
+
+def moj_count(rng: random.Random, scale: str) -> int:
+    """An invented count of roughly the right size, ending in 77."""
+    low, high = MOJ_COUNT_SCALES[scale]
+    return rng.randint(low, high) * 100 + 77
+
+
+def generate_moj_court(rng: random.Random, years: list[int]) -> list[list[object]]:
+    rows: list[list[object]] = []
+    for year in years:
+        for group, offences in MOJ_OFFENCE_GROUPS:
+            for offence in offences:
+                for sex in MOJ_SEXES:
+                    for age in MOJ_AGE_GROUPS:
+                        for measure in MOJ_MEASURES:
+                            bands = (
+                                MOJ_SENTENCE_BANDS
+                                if measure == "Immediate custody"
+                                else [""]
+                            )
+                            for band in bands:
+                                rows.append(
+                                    [
+                                        f"Year ending June {year}",
+                                        sex,
+                                        age,
+                                        group,
+                                        offence,
+                                        band,
+                                        measure,
+                                        moj_count(rng, measure),
+                                    ]
+                                )
+    return rows
+
+
+def generate_moj_remand(
+    rng: random.Random, periods: list[str]
+) -> list[list[object]]:
+    """A matrix: dimensions down the left, periods across the top."""
+    rows: list[list[object]] = [MOJ_RECEPTIONS_HEADERS + periods]
+    for group, _ in MOJ_OFFENCE_GROUPS:
+        for sex in MOJ_SEXES:
+            for remand_type in ("Untried", "Convicted unsentenced"):
+                rows.append(
+                    [group, sex, remand_type]
+                    + [moj_count(rng, "remand") for _ in periods]
+                )
+    return rows
+
+
+def generate_moj_sentenced(
+    rng: random.Random, periods: list[str]
+) -> list[list[object]]:
+    rows: list[list[object]] = [MOJ_SENTENCED_HEADERS + periods]
+    for group, _ in MOJ_OFFENCE_GROUPS:
+        for sex in MOJ_SEXES:
+            rows.append(
+                [group, sex] + [moj_count(rng, "sentenced admissions") for _ in periods]
+            )
+    return rows
+
+
+def generate_moj_population(
+    rng: random.Random, snapshots: list[str]
+) -> list[list[object]]:
+    """Prisoners held, with a suppressed cell so the rule is exercised."""
+    rows: list[list[object]] = [MOJ_POPULATION_HEADERS + snapshots]
+    for establishment in MOJ_ESTABLISHMENTS:
+        for sex in MOJ_SEXES:
+            for group, _ in MOJ_OFFENCE_GROUPS:
+                cells: list[object] = []
+                for index, _ in enumerate(snapshots):
+                    # One cell in each female row is withheld, as the published
+                    # tool withholds any value of two or fewer. The reader must
+                    # leave it out of the total rather than read it as zero.
+                    suppressed = sex == "Female" and index % 5 == 2
+                    cells.append("[c]" if suppressed else moj_count(rng, "population"))
+                rows.append([establishment, sex, group] + cells)
+    return rows
+
+
+def _moj_fixture_entry(
+    path: Path, kind: str, title: str, period_kind: str, tables: list[str], now: str
+) -> dict:
+    """A manifest entry for one synthetic Ministry of Justice file.
+
+    The real files are a CSV and three ODS workbooks of many sheets. A fixture
+    is one CSV per table, which is why each entry names at most one table: the
+    reader takes the whole file when a entry names none, and that is the CSV
+    case either way.
+    """
+    return {
+        "kind": kind,
+        "filename": path.name,
+        "title": title,
+        "section": "Synthetic fixture, not published data",
+        "financial_year": None,
+        "financial_years": [],
+        "period_kind": period_kind,
+        "tables": tables,
+        "landing_page": None,
+        "url": None,
+        "retrieved_at": now,
+        "size_bytes": path.stat().st_size,
+        "sha256": sha256_of(path),
+        "reused_local_copy": False,
+    }
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--years", nargs=2, type=int, default=[2014, 2025])
@@ -320,6 +507,87 @@ def main() -> int:
                 "reused_local_copy": False,
             }
         )
+
+    # The Ministry of Justice fixtures. Their periods are chosen so the panels
+    # have the years they name: the court series needs the year ending June
+    # four years before the latest, the receptions series needs a decade of
+    # calendar years and the latest quarter against the same quarter a year
+    # earlier, and the population series needs two June snapshots and the most
+    # recent one.
+    latest_court_year = last + 1
+    court_years = list(range(latest_court_year - 11, latest_court_year + 1))
+    court_path = PATHS.raw / "fixture-moj-cjsq-outcomes-by-offence.csv"
+    write_csv(court_path, MOJ_COURT_HEADERS, generate_moj_court(rng, court_years))
+    entries.append(
+        _moj_fixture_entry(
+            court_path,
+            "moj_cjsq_outcomes_by_offence",
+            "FIXTURE Criminal Justice Statistics, outcomes by offence",
+            "year_ending_june",
+            [],
+            now,
+        )
+    )
+
+    annual_periods = [str(year) for year in range(last - 10, last + 1)]
+    for table, generator in (
+        ("2_A_8", generate_moj_remand),
+        ("2_A_12", generate_moj_sentenced),
+    ):
+        path = PATHS.raw / f"fixture-moj-omsq-{table}-annual.csv"
+        rows = generator(rng, annual_periods)
+        write_csv(path, rows[0], rows[1:])
+        entries.append(
+            _moj_fixture_entry(
+                path,
+                "moj_omsq_receptions_annual",
+                f"FIXTURE prison receptions, table {table}",
+                "calendar_year",
+                [table.replace("_", ".")],
+                now,
+            )
+        )
+
+    quarter_periods = [
+        f"Apr to Jun {last}",
+        f"Jul to Sep {last}",
+        f"Oct to Dec {last}",
+        f"Jan to Mar {last + 1}",
+        f"Apr to Jun {last + 1}",
+    ]
+    for table, generator in (
+        ("2_Q_7", generate_moj_remand),
+        ("2_Q_9", generate_moj_sentenced),
+    ):
+        path = PATHS.raw / f"fixture-moj-omsq-{table}-quarterly.csv"
+        rows = generator(rng, quarter_periods)
+        write_csv(path, rows[0], rows[1:])
+        entries.append(
+            _moj_fixture_entry(
+                path,
+                "moj_omsq_receptions_quarterly",
+                f"FIXTURE prison receptions by quarter, table {table}",
+                "calendar_quarter",
+                [table.replace("_", ".")],
+                now,
+            )
+        )
+
+    snapshots = [f"30 June {year}" for year in range(last - 10, last + 2)]
+    snapshots.append(f"30 September {last + 1}")
+    population_path = PATHS.raw / "fixture-moj-omsq-prison-population.csv"
+    population_rows = generate_moj_population(rng, snapshots)
+    write_csv(population_path, population_rows[0], population_rows[1:])
+    entries.append(
+        _moj_fixture_entry(
+            population_path,
+            "moj_omsq_prison_population",
+            "FIXTURE prison population data tool",
+            "snapshot_date",
+            [],
+            now,
+        )
+    )
 
     manifest = {
         "provenance": "fixture",

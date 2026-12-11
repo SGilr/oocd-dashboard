@@ -212,3 +212,151 @@ export function recordedCrime(slug: string, fy: string): number | null {
   const row = denominators.rows.find((entry) => entry.slug === slug && entry.fy === fy);
   return row ? row.recorded_crime : null;
 }
+
+/* -------------------------------------------------------------------------
+ * The Ministry of Justice series
+ *
+ * A second source, read only by the theft and custody panels on /charges. It
+ * arrives with the first quarterly refresh that fetches it, so every build
+ * before that has none of these tables, and the panels say so rather than
+ * being drawn. The site must keep building without them: a missing second
+ * source is three panels on one page, not a broken site.
+ *
+ * Nothing here converts between the periods. The court series counts years
+ * ending in June, the admissions series counts calendar years and quarters,
+ * and the population series is one day's count. Every row carries the label
+ * its own publication gave it, and the page prints that label beside the
+ * figure rather than translating it into a financial year.
+ * ---------------------------------------------------------------------- */
+
+function loadOptional<T>(name: string): T | null {
+  try {
+    return load<T>(name);
+  } catch {
+    return null;
+  }
+}
+
+export type OffenceSet = "theft" | "shoplifting" | "all";
+
+export interface CourtOutcomeRow {
+  period: string;
+  period_label: string;
+  offence_set: OffenceSet;
+  sex: string;
+  measure: string;
+  value: number | null;
+}
+
+export interface PrisonAdmissionRow {
+  period: string;
+  period_label: string;
+  offence_set: OffenceSet;
+  sex: string;
+  admission_type: string;
+  value: number | null;
+}
+
+export interface PrisonPopulationRow {
+  period: string;
+  period_label: string;
+  offence_set: OffenceSet;
+  sex: string;
+  value: number | null;
+  suppressed_cells: number;
+}
+
+const courtOutcomesTable = loadOptional<Table<CourtOutcomeRow>>("moj_court_outcomes.json");
+const prisonAdmissionsTable = loadOptional<Table<PrisonAdmissionRow>>(
+  "moj_prison_admissions.json"
+);
+const prisonPopulationTable = loadOptional<Table<PrisonPopulationRow>>(
+  "moj_prison_population.json"
+);
+
+export const courtOutcomes = courtOutcomesTable?.rows ?? [];
+export const prisonAdmissions = prisonAdmissionsTable?.rows ?? [];
+export const prisonPopulation = prisonPopulationTable?.rows ?? [];
+
+/** Whether the Ministry of Justice series is in this build at all. */
+export const MOJ_PRESENT =
+  courtOutcomes.length > 0 && prisonAdmissions.length > 0 && prisonPopulation.length > 0;
+
+export const mojMeta = (courtOutcomesTable?.meta ?? {}) as Record<string, unknown>;
+
+/**
+ * One figure, or null.
+ *
+ * Null means the figure is not in this build or was suppressed in the
+ * published file. It is never rendered as zero: a zero on a chart about
+ * people in prison is a claim, and "we do not have this" is not that claim.
+ */
+function pick<T extends { value: number | null }>(
+  rows: T[],
+  match: (row: T) => boolean
+): number | null {
+  const found = rows.filter(match);
+  if (found.length !== 1) return null;
+  return found[0].value;
+}
+
+export const courtOutcome = (
+  period: string,
+  offenceSet: OffenceSet,
+  measure: string,
+  sex = "All"
+): number | null =>
+  pick(
+    courtOutcomes,
+    (row) =>
+      row.period === period &&
+      row.offence_set === offenceSet &&
+      row.measure === measure &&
+      row.sex === sex
+  );
+
+export const prisonAdmission = (
+  period: string,
+  offenceSet: OffenceSet,
+  admissionType: string,
+  sex = "All"
+): number | null =>
+  pick(
+    prisonAdmissions,
+    (row) =>
+      row.period === period &&
+      row.offence_set === offenceSet &&
+      row.admission_type === admissionType &&
+      row.sex === sex
+  );
+
+/** Both remand types together, which is how the remand total is reported. */
+export const remandAdmissions = (
+  period: string,
+  offenceSet: OffenceSet,
+  sex = "All"
+): number | null => {
+  const parts = ["remand_untried", "remand_convicted_unsentenced"].map((type) =>
+    prisonAdmission(period, offenceSet, type, sex)
+  );
+  const present = parts.filter((part): part is number => part !== null);
+  return present.length ? present.reduce((total, part) => total + part, 0) : null;
+};
+
+export const prisonersHeld = (
+  period: string,
+  offenceSet: OffenceSet,
+  sex = "All"
+): number | null =>
+  pick(
+    prisonPopulation,
+    (row) =>
+      row.period === period && row.offence_set === offenceSet && row.sex === sex
+  );
+
+/** Every period present in one table, in order, so the page never hardcodes one. */
+export const periodsOf = (rows: { period: string }[]): string[] =>
+  [...new Set(rows.map((row) => row.period))].sort();
+
+export const periodLabel = (rows: { period: string; period_label: string }[], period: string) =>
+  rows.find((row) => row.period === period)?.period_label ?? period;

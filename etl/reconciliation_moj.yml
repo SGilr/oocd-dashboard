@@ -1,0 +1,295 @@
+# Reconciliation targets for the Ministry of Justice series.
+#
+# A sibling of reconciliation.yml rather than part of it. The Home Office
+# targets compare one national total on one basis for one financial year, and
+# every field in that file means something only in those terms. These figures
+# count defendants, admissions and prisoners, over years ending in June,
+# calendar years and one day. Forcing them into the same shape would have meant
+# a field called financial_year holding a calendar year, which is the kind of
+# tidiness that later reads as a fact.
+#
+# Every value here was computed from the published files on 11 December 2026 by
+# Stan Gilmour, working outside this pipeline. That is what makes them worth
+# checking against: a figure recomputed by the same code it is meant to check
+# would agree with it however wrong both were.
+#
+# gov.uk is not reachable from the build container, so these are compared only
+# in the quarterly refresh, where the real files are downloaded. A mismatch
+# stops that run. The Checks workflow builds from synthetic fixtures and skips
+# them, which is why the fixtures must never be made to satisfy them.
+#
+# Fields:
+#   id          stable identifier
+#   kind        value, split or movement
+#                 value     one figure, compared exactly
+#                 split     two figures that are parts of a named whole
+#                 movement  a change between two periods, as a bulletin states it
+#   table       the derived table to read
+#   period      the period id, as etl/moj.py writes it: a year for the court
+#               and annual admissions series, a year and quarter for the
+#               quarterly one, and year-month for a population snapshot
+#   select      the dimensions that pick one row out
+#   value       the figure, or for a movement the earlier and later figures
+#   tolerance   permitted absolute difference. Zero unless the published
+#               statement is itself rounded
+#   citation    where the figure comes from and how it was taken
+
+version: 1
+last_reviewed: 2026-12-11
+
+targets:
+  # --- What the bulletin itself says -------------------------------------
+  #
+  # These two come first because they are the only checks that can catch a
+  # misreading of what the data means. Everything below is a figure taken from
+  # the same files this pipeline reads, so it catches an error in the reading
+  # but not an error in the understanding.
+  - id: cjsq-theft-proceeded-movement
+    kind: movement
+    table: moj_court_outcomes
+    select: {offence_set: theft, sex: All, measure: proceeded_against}
+    from_period: "2025"
+    to_period: "2026"
+    from_value: 70252
+    to_value: 76842
+    change: 6590
+    change_tolerance: 60
+    change_pct: 9
+    change_pct_tolerance: 0.5
+    citation: >-
+      Ministry of Justice (2026) Criminal Justice Statistics Quarterly: June
+      2026. The bulletin reports theft offences prosecutions up by about 6,600,
+      or 9 per cent, on the year ending June 2025. The two figures are from the
+      Outcomes by Offence data, offence group 04, all sexes and ages, taken
+      11 December 2026.
+
+  - id: cjsq-theft-convicted-movement
+    kind: movement
+    table: moj_court_outcomes
+    select: {offence_set: theft, sex: All, measure: convicted}
+    from_period: "2025"
+    to_period: "2026"
+    from_value: 63628
+    to_value: 69957
+    change: 6329
+    change_tolerance: 60
+    change_pct: 10
+    change_pct_tolerance: 0.5
+    citation: >-
+      Ministry of Justice (2026) Criminal Justice Statistics Quarterly: June
+      2026. The bulletin reports theft convictions up by over 6,000, or 10 per
+      cent. Figures as above.
+
+  # --- Court outcomes, exact -----------------------------------------------
+  - id: cjsq-theft-proceeded-2022
+    kind: value
+    table: moj_court_outcomes
+    period: "2022"
+    select: {offence_set: theft, sex: All, measure: proceeded_against}
+    value: 38042
+    citation: Outcomes by Offence, offence group 04, year ending June 2022.
+
+  - id: cjsq-theft-proceeded-2026
+    kind: value
+    table: moj_court_outcomes
+    period: "2026"
+    select: {offence_set: theft, sex: All, measure: proceeded_against}
+    value: 76842
+    citation: Outcomes by Offence, offence group 04, year ending June 2026.
+
+  - id: cjsq-theft-immediate-custody-2022
+    kind: value
+    table: moj_court_outcomes
+    period: "2022"
+    select: {offence_set: theft, sex: All, measure: immediate_custody}
+    value: 11433
+    citation: Outcomes by Offence, offence group 04, year ending June 2022.
+
+  - id: cjsq-theft-immediate-custody-2026
+    kind: value
+    table: moj_court_outcomes
+    period: "2026"
+    select: {offence_set: theft, sex: All, measure: immediate_custody}
+    value: 21804
+    citation: Outcomes by Offence, offence group 04, year ending June 2026.
+
+  - id: cjsq-theft-short-custody-2022
+    kind: value
+    table: moj_court_outcomes
+    period: "2022"
+    select: {offence_set: theft, sex: All, measure: custody_12_months_or_less}
+    value: 8403
+    citation: >-
+      Outcomes by Offence, offence group 04, custodial sentence length bands 01
+      to 08, year ending June 2022. This target is also the check on the band
+      rule: read the bands wrongly and this figure moves while the immediate
+      custody total above it does not.
+
+  - id: cjsq-theft-short-custody-2026
+    kind: value
+    table: moj_court_outcomes
+    period: "2026"
+    select: {offence_set: theft, sex: All, measure: custody_12_months_or_less}
+    value: 18323
+    citation: As above, year ending June 2026.
+
+  - id: cjsq-shoplifting-immediate-custody-2022
+    kind: value
+    table: moj_court_outcomes
+    period: "2022"
+    select: {offence_set: shoplifting, sex: All, measure: immediate_custody}
+    value: 4699
+    citation: Outcomes by Offence, offence 46 theft from shops, year ending June 2022.
+
+  - id: cjsq-shoplifting-immediate-custody-2026
+    kind: value
+    table: moj_court_outcomes
+    period: "2026"
+    select: {offence_set: shoplifting, sex: All, measure: immediate_custody}
+    value: 13677
+    citation: As above, year ending June 2026.
+
+  - id: cjsq-all-immediate-custody-2022
+    kind: value
+    table: moj_court_outcomes
+    period: "2022"
+    select: {offence_set: all, sex: All, measure: immediate_custody}
+    value: 65328
+    citation: >-
+      Outcomes by Offence, all offences, year ending June 2022. The denominator
+      for the theft share, and the one target here that would catch an offence
+      group filter that quietly took everything.
+
+  - id: cjsq-all-immediate-custody-2026
+    kind: value
+    table: moj_court_outcomes
+    period: "2026"
+    select: {offence_set: all, sex: All, measure: immediate_custody}
+    value: 86689
+    citation: As above, year ending June 2026.
+
+  - id: cjsq-theft-immediate-custody-by-sex-2022
+    kind: split
+    table: moj_court_outcomes
+    period: "2022"
+    select: {offence_set: theft, measure: immediate_custody}
+    parts: {Female: 1277, Male: 9927}
+    whole: 11433
+    # Female and male do not add to the whole, and are not meant to. The
+    # published file also carries rows where the sex is not known, and this
+    # dashboard keeps them under their own label rather than dividing them
+    # between the two. A check that demanded the parts add up would be wrong
+    # about the data and would fail every quarter.
+    parts_sum_to_whole: false
+    citation: Outcomes by Offence, offence group 04, by sex, year ending June 2022.
+
+  - id: cjsq-theft-immediate-custody-by-sex-2026
+    kind: split
+    table: moj_court_outcomes
+    period: "2026"
+    select: {offence_set: theft, measure: immediate_custody}
+    parts: {Female: 2752, Male: 18456}
+    whole: 21804
+    parts_sum_to_whole: false
+    citation: As above, year ending June 2026.
+
+  # --- Prison admissions ----------------------------------------------------
+  - id: omsq-theft-sentenced-admissions-2021
+    kind: value
+    table: moj_prison_admissions
+    period: "2021"
+    select: {offence_set: theft, sex: All, admission_type: immediate_custodial_sentence}
+    value: 5624
+    citation: Prison receptions 2025, Table 2.A.12, theft offences, calendar year 2021.
+
+  - id: omsq-theft-sentenced-admissions-2025
+    kind: value
+    table: moj_prison_admissions
+    period: "2025"
+    select: {offence_set: theft, sex: All, admission_type: immediate_custodial_sentence}
+    value: 7985
+    citation: As above, calendar year 2025.
+
+  - id: omsq-theft-remand-untried-2021
+    kind: value
+    table: moj_prison_admissions
+    period: "2021"
+    select: {offence_set: theft, sex: All, admission_type: remand_untried}
+    value: 2687
+    citation: Prison receptions 2025, Table 2.A.8, theft offences, untried, 2021.
+
+  - id: omsq-theft-remand-convicted-unsentenced-2021
+    kind: value
+    table: moj_prison_admissions
+    period: "2021"
+    select: {offence_set: theft, sex: All, admission_type: remand_convicted_unsentenced}
+    value: 2148
+    citation: As above, convicted unsentenced, 2021.
+
+  - id: omsq-theft-remand-untried-2025
+    kind: value
+    table: moj_prison_admissions
+    period: "2025"
+    select: {offence_set: theft, sex: All, admission_type: remand_untried}
+    value: 3673
+    citation: As above, untried, 2025.
+
+  - id: omsq-theft-remand-convicted-unsentenced-2025
+    kind: value
+    table: moj_prison_admissions
+    period: "2025"
+    select: {offence_set: theft, sex: All, admission_type: remand_convicted_unsentenced}
+    value: 3453
+    citation: As above, convicted unsentenced, 2025.
+
+  - id: omsq-theft-remand-female-2021
+    kind: value
+    table: moj_prison_admissions
+    period: "2021"
+    select: {offence_set: theft, sex: Female}
+    sum_over: admission_type
+    value: 482
+    citation: >-
+      Prison receptions 2025, Table 2.A.8, theft offences, female, both remand
+      types, 2021.
+
+  - id: omsq-theft-remand-female-2025
+    kind: value
+    table: moj_prison_admissions
+    period: "2025"
+    select: {offence_set: theft, sex: Female}
+    sum_over: admission_type
+    value: 943
+    citation: As above, 2025.
+
+  # --- Prisoners held -------------------------------------------------------
+  - id: omsq-theft-population-2022-06
+    kind: value
+    table: moj_prison_population
+    period: "2022-06"
+    select: {offence_set: theft, sex: All}
+    value: 7291
+    citation: >-
+      Prison population data tool, view c Establishment*Sex*Offence group,
+      theft offences, every custody type, 30 June 2022. Cells published as [c]
+      are excluded rather than imputed, so this is a total of what was
+      published.
+
+  - id: omsq-theft-population-2026-06
+    kind: value
+    table: moj_prison_population
+    period: "2026-06"
+    select: {offence_set: theft, sex: All}
+    value: 7433
+    citation: As above, 30 June 2026.
+
+  - id: omsq-theft-population-2026-09
+    kind: value
+    table: moj_prison_population
+    period: "2026-09"
+    select: {offence_set: theft, sex: All}
+    value: 7982
+    citation: >-
+      As above, 30 September 2026. Larger than the 6,701 Justice in Numbers
+      reports for theft at the same date, because that series counts sentenced
+      prisoners only and this one includes remand.

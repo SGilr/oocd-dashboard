@@ -54,6 +54,8 @@ from common import (  # noqa: E402
     truthy_flag,
     write_json_compact,
 )
+import moj  # noqa: E402
+from moj_sources import MOJ_KINDS  # noqa: E402
 
 # The outcome types stored individually in the derived tables: the charge
 # comparator and the out of court types. Everything else is carried only
@@ -1152,7 +1154,49 @@ def main() -> int:
         writer.writeheader()
         writer.writerows(denominators["rows"])
 
+    # --- The Ministry of Justice series --------------------------------------
+    #
+    # A second source, read only by the theft and custody panels on /charges.
+    # It is processed after the Home Office tables and written beside them,
+    # never merged with them: the two count different things over different
+    # periods, and a single table holding both would invite exactly the
+    # comparison the panels are careful not to make.
+    moj_entries = [entry for entry in files if entry.get("kind") in MOJ_KINDS]
+    moj_tables: dict[str, list[dict]] = {}
+    moj_coverage: dict = {"files": [], "row_counts": {}, "log": []}
+    if moj_entries:
+        try:
+            moj_tables, moj_coverage = moj.process(moj_entries, args.raw_dir, _sheets_of)
+        except moj.MojFormatError as error:
+            print(f"ERROR: {error}", file=sys.stderr)
+            return 2
+        moj_meta = {
+            "source": "Ministry of Justice",
+            "provenance": manifest.get("provenance"),
+            "manifest_generated_at": manifest.get("generated_at"),
+            "files": [entry["filename"] for entry in moj_entries],
+            "definitions": {
+                "theft": "offence group 04, theft offences",
+                "shoplifting": "offence 46, theft from shops",
+                "custody_12_months_or_less": "custodial sentence length bands 01 to 08",
+                "suppression": "values of two or fewer are published as [c] and excluded",
+            },
+            "periods": {
+                "moj_court_outcomes": "years ending June",
+                "moj_prison_admissions": "calendar years and calendar quarters",
+                "moj_prison_population": "snapshot on one day",
+            },
+        }
+        for name, rows in moj_tables.items():
+            write_table(args.out_dir, name, rows, moj_meta)
+    else:
+        print(
+            "\nNo Ministry of Justice files in the manifest. The theft and "
+            "custody panels on /charges will say so rather than being drawn."
+        )
+
     coverage = {
+        "moj": moj_coverage,
         "rows_read": aggregator.rows_read,
         "rows_used": aggregator.rows_used,
         "negative_count_rows": aggregator.negative_counts,
