@@ -335,7 +335,11 @@ establish rather than a look at the history.
 Measured rather than inferred, on 11 December 2026. A pull request opened by a
 workflow using `GITHUB_TOKEN`, so that the actor matched, produced a Checks run
 reading `conclusion: action_required` with no jobs, while the pull request
-itself read `mergeable: true` and `mergeable_state: blocked`.
+itself read `mergeable: true` and `mergeable_state: blocked`. Approving that run
+then ran both jobs against the same commit: `ETL` and `Site` reported success on
+the head commit, and the pull request moved to `mergeable_state: clean` about
+a minute and a half later. The approval is the whole of the fix, and nothing in
+the workflow needs changing.
 
 Whether an Actions setting could remove the approval step is unverified. The
 Settings, Actions, General endpoints are not reachable from the cloud container
