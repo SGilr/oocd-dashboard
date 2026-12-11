@@ -335,8 +335,11 @@ on `main`. See Outstanding.
    `etl/annotations.yml`, so the break carries a numbered marker on the charts.
 2. Check that the Outcome 22 series label has switched to "Outcomes 22 to 24".
    It does this by itself when any count under 23 or 24 appears.
-3. Add a published reconciliation target that includes 23 and 24 once a Home
-   Office table reports them.
+3. Add published reconciliation targets from the bulletin for 2026/27, due
+   around July 2027, including outcomes 23 and 24 once a Home Office table
+   reports them. These will be the first exact published checks the site has
+   had since the republication of 22 October 2026; see Outstanding for why the
+   2025/26 ones cannot be restored.
 4. Read the year on year flags for outcome 22 with the code change in mind:
    a fall in 22 matched by counts in 23 and 24 is the change of code, not a
    change of practice.
@@ -345,16 +348,43 @@ on `main`. See Outstanding.
 
 Nothing blocking the site. In rough order of how much they matter:
 
-**Four reconciliation targets are stale, and the published total check is
-running as a floor only.** Every target in `etl/reconciliation.yml` names the
-file edition it describes. Four of them describe
-`prc-outcomes-open-data-mar2026-tables-230726.xlsx` while the extract now reads
-the 22 October 2026 edition, so the derived totals sit 5 to 9 per cent above the
-target and the check degrades from exact to a floor. It still passes, and it is
-reported in the validation flags each run. Restoring the exact check means
-reading the current bulletin and updating the four targets. This is the one item
-that weakens the traceability claim the whole site rests on, so it is worth
-doing before the next publication.
+**The published reconciliation targets for 2025/26 are floors, and that is the
+final answer rather than a job waiting to be done.** Both published targets in
+`etl/reconciliation.yml` describe
+`prc-outcomes-open-data-mar2026-tables-230726.xlsx`, the tables as they stood on
+23 July 2026. The republication of 22 October 2026 revised those tables upward
+on the recorded basis as investigations closed, charges by 8.62 per cent and the
+out-of-court formal and informal subtotal by 5.54 per cent, so the derived
+figures sit above the targets and the check runs as a floor rather than an
+equality. The gap is revision, not error, and it was tested: the obvious
+suspect was the targets including fraud while Table 3.1 excludes it, and that
+accounts for none of it, because fraud and Computer Misuse Act offences
+contribute nothing to any outcome group in either edition.
+
+The exact published check for 2025/26 cannot be restored. The bulletin was never
+revised. It reads Published 23 July 2026, with no last updated line and no
+correction note, so no published figure describes the tables the site now reads.
+The January 2027 release is a data table update rather than a bulletin, and the
+next annual bulletin, due around July 2027, covers 2026/27. The next exact
+published targets therefore arrive with that bulletin, for that year. Both
+targets carry `exact_check_restorable: false` and a `stale_note` recording this,
+and the validation flag reports the note rather than advising a reader to go and
+read a bulletin that does not exist. Checked and recorded on 11 December 2026.
+
+The two recomputation targets were refreshed to the 22 October edition on the
+same day and now agree with the derived figures exactly: charges 486,106, and
+outcome types 2, 3, 6, 7, 8 and 22 together 255,279, made up of 46,274 formal,
+182,964 informal and 26,041 diversionary, educational or intervention. They come
+from a pivot built by a script that does not import this pipeline, checked by
+running the same script on the 23 July file, where it reproduces that edition's
+stored figures exactly. The build is therefore not resting on floors alone, and
+the agreement is independent confirmation that the extract reads the edition it
+says it reads.
+
+One practical note for whoever picks up the July 2027 bulletin. Neither gov.uk
+nor `assets.publishing.service.gov.uk` is reachable from the cloud container the
+site is maintained from, and the raw spreadsheets are not committed, so the
+figures and the pivot have to be gathered elsewhere and handed in.
 
 **`data/validation-report.json` on `main` disagrees with `main`'s own figures.**
 Greater Manchester 2025/26 reads 21,076 in the committed report against 20,907
