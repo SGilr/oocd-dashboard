@@ -346,7 +346,9 @@ on `main`. See Outstanding.
 
 ## Outstanding
 
-Nothing blocking the site. In rough order of how much they matter:
+Nothing blocking the site. The first two are settled matters, recorded here
+because they look like faults and are not; the rest are jobs. In rough order
+of how much they matter:
 
 **The published reconciliation targets for 2025/26 are floors, and that is the
 final answer rather than a job waiting to be done.** Both published targets in
@@ -386,12 +388,26 @@ nor `assets.publishing.service.gov.uk` is reachable from the cloud container the
 site is maintained from, and the raw spreadsheets are not committed, so the
 figures and the pivot have to be gathered elsewhere and handed in.
 
-**`data/validation-report.json` on `main` disagrees with `main`'s own figures.**
-Greater Manchester 2025/26 reads 21,076 in the committed report against 20,907
-in the data, and the report does not carry the `reconciliation` check at all. The
-site renders this file, so the published validation is out of date. The refresh
-workflow regenerates it but does not commit it. Either make the workflow commit
-it, or stop publishing it.
+**`data/validation-report.json` now travels with the data, and the rule about
+what opens a pull request is worth knowing.** The report used to be regenerated
+by the refresh and committed by nobody, so the copy on `main` drifted: Greater
+Manchester 2025/26 read 21,076 in the report against 20,907 in the data, and the
+report carried no `reconciliation` check at all. The site renders it, so the
+published validation was out of date. It was regenerated and committed on
+11 December 2026, and the refresh workflow now lists it in the `add-paths` of
+its pull request, so it arrives with the figures it describes and is reviewed
+with them. The workflow still never pushes to `main`.
+
+The report is deliberately not among the paths `etl/refresh_changed.py` watches.
+A description of the data must never be the reason a pull request opens, or a
+run that published nothing would ask for a review, which is the noise that
+script exists to stop. Its only field that differs between two runs of the same
+data is `generated_at`, which `strip_volatile` already removes, so the exclusion
+is a second line of defence rather than the only one. Two tests hold the rule in
+place: a reworded report alone yields `changed=false`, and a moved figure still
+yields `changed=true` with the report beside it. A third checks that everything
+`WATCHED` names is also in the workflow's `add-paths`, so a path can never open
+a pull request it then fails to reach.
 
 **Repository settings.** `main` has no branch protection. Requiring the `ETL` and
 `Site` checks would stop a red commit reaching the live site, which deploys on
