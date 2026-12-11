@@ -303,3 +303,55 @@ class TestFalsyZero:
 
         assert text_of("  105A  ") == "105A"
         assert text_of(22) == "22"
+
+
+class TestTheSiteAgreesWithThePipeline:
+    """The site keeps its own copy of the out of court types, and nothing checked it.
+
+    `etl/common.py` and `site/src/lib/data.ts` each declare the set, because the
+    build stages data as JSON and the pages never import Python. Outcomes 23 and
+    24 were added to both, but the prose on five pages went on saying "six
+    resolution types" for months, and no test would have caught a copy that was
+    one type short either. The pages now derive every count they print from
+    their own list, so these tests are what makes that list the right one.
+    """
+
+    DATA_TS = Path(__file__).resolve().parents[2] / "site" / "src" / "lib" / "data.ts"
+
+    def _site_types(self) -> list[int]:
+        import re
+
+        source = self.DATA_TS.read_text(encoding="utf8")
+        match = re.search(r"export const OOCD_TYPES = \[([^\]]*)\]", source)
+        assert match, "OOCD_TYPES is not declared as a literal array in data.ts"
+        return [int(part) for part in match.group(1).replace("\n", "").split(",") if part.strip()]
+
+    def test_the_site_counts_the_same_types(self):
+        assert set(self._site_types()) == set(OOCD_TYPES)
+
+    def test_the_site_counts_each_type_once(self):
+        site_types = self._site_types()
+        assert len(site_types) == len(set(site_types)) == len(OOCD_TYPES)
+
+    def test_every_type_has_a_label_on_both_sides(self):
+        import re
+
+        source = self.DATA_TS.read_text(encoding="utf8")
+        block = re.search(r"OUTCOME_SHORT_LABELS[^{]*\{(.*?)\n\};", source, re.S)
+        assert block, "OUTCOME_SHORT_LABELS is not declared as a literal in data.ts"
+        labelled = {int(key) for key in re.findall(r"^\s*(\d+):", block.group(1), re.M)}
+        for outcome_type in OOCD_TYPES:
+            assert outcome_type in labelled, f"outcome {outcome_type} has no label on the site"
+            assert outcome_type in OUTCOME_LABELS, f"outcome {outcome_type} has no label in the pipeline"
+
+    def test_a_count_word_exists_for_the_set_as_it_grows(self):
+        import re
+
+        source = self.DATA_TS.read_text(encoding="utf8")
+        block = re.search(r"const COUNT_WORDS = \[(.*?)\];", source, re.S)
+        assert block, "COUNT_WORDS is not declared as a literal in data.ts"
+        words = re.findall(r'"([a-z]+)"', block.group(1))
+        # The word list is what turns the type count into prose. If the set ever
+        # outgrows it the pages fall back to a numeral, which is a house style
+        # fault rather than a wrong figure, so this is a warning pinned early.
+        assert len(words) > len(OOCD_TYPES), "COUNT_WORDS has no word for the current type count"

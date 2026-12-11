@@ -1,6 +1,12 @@
 /**
- * The categorical palette for the six resolution types, and the textures that
+ * The categorical palette for the resolution series, and the textures that
  * carry the same identity when colour is not available.
+ *
+ * There are six series and eight resolution types, because the outcome 22
+ * series carries outcomes 23 and 24 as well. Six is the number of bands a chart
+ * draws; eight is the number of types a total counts. Prose that quotes either
+ * takes it from BAND_COUNT_WORD or from OOCD_TYPE_COUNT_WORD rather than
+ * spelling it out.
  *
  * The hues were validated for colour vision deficiency separation, chroma and
  * lightness band against both the light and the dark chart surface. Three of
@@ -10,11 +16,11 @@
  *
  * Greyscale is handled by texture, not by lightness. Six hues cannot be spread
  * across six distinguishable greys and still stay inside the lightness band the
- * palette needs, so each resolution type carries a distinct SVG pattern as well
- * as a hue. Printed in greyscale, or read by anyone who cannot separate the
- * hues, the pattern is what tells the series apart.
+ * palette needs, so each series carries a distinct SVG pattern as well as a
+ * hue. Printed in greyscale, or read by anyone who cannot separate the hues,
+ * the pattern is what tells the series apart.
  */
-import { DEFERRED_OUTCOMES_PRESENT } from "./data";
+import { DEFERRED_OUTCOMES_PRESENT, OOCD_TYPES, inWords, listInWords } from "./data";
 
 export interface SeriesStyle {
   type: number;
@@ -93,12 +99,56 @@ export const DISPOSAL_SERIES: SeriesStyle[] = [
 ];
 
 /**
+ * How many bands a mix chart draws, in words, and the clause or sentence that
+ * says which outcome types share one.
+ *
+ * A chart draws one band per DISPOSAL_SERIES entry, and the outcome 22 entry
+ * carries 23 and 24, so the number of bands is not the number of types. Both
+ * forms are derived from the series themselves: a description that said "the
+ * six" went stale the moment the totals moved to eight types, and folding
+ * another type into an existing band would have gone unnoticed again.
+ *
+ * COMBINED_BANDS_CLAUSE slots into a sentence ("Each band is one resolution
+ * type, except ..."); COMBINED_BANDS_SENTENCE stands alone. Both are empty
+ * strings when every series is a single type, so a chart description that
+ * interpolates them says nothing extra once there is nothing to explain.
+ */
+export const BAND_COUNT_WORD = inWords(DISPOSAL_SERIES.length);
+
+const combinedBands = DISPOSAL_SERIES.filter((series) => series.members.length > 1);
+
+export const COMBINED_BANDS_CLAUSE = combinedBands
+  .map((series) => `except outcomes ${listInWords(series.members)}, which are drawn as one band`)
+  .join(", and ");
+
+export const COMBINED_BANDS_SENTENCE = combinedBands
+  .map((series) => `Outcomes ${listInWords(series.members)} are drawn as one band.`)
+  .join(" ");
+
+/**
+ * Checked rather than assumed: every out of court type is drawn somewhere.
+ *
+ * A type counted in the totals but absent from every series would be missing
+ * from the charts while still sitting inside the figures above them, which is a
+ * gap in the charts rather than a wording problem. The build stops instead of
+ * publishing a description that claims a coverage the chart does not have.
+ */
+const drawnTypes = new Set(DISPOSAL_SERIES.flatMap((series) => series.members));
+const undrawnTypes = (OOCD_TYPES as readonly number[]).filter((type) => !drawnTypes.has(type));
+if (undrawnTypes.length > 0) {
+  throw new Error(
+    `Outcome ${listInWords(undrawnTypes)} counted in the out of court totals but drawn in no chart series. ` +
+      "Add the type to a DISPOSAL_SERIES entry, or to its members, before building."
+  );
+}
+
+/**
  * The out of court types drawn as one series.
  *
  * /charges compares charge against out of court with the offence group as the
- * series dimension, so it needs one mark for all eight resolution types rather
- * than six marks for six of them. The hue is its own rather than borrowed from
- * the six, because borrowing one would make a colour mean "community
+ * series dimension, so it needs one mark for every resolution type together
+ * rather than one per series. The hue is its own rather than borrowed from the
+ * series palette, because borrowing one would make a colour mean "community
  * resolution" on four pages and "all out of court" on a fifth. It carries no
  * texture: the marks it draws are dots, which are too small to hold one, and
  * the second channel there is the mark shape.

@@ -26,6 +26,42 @@ export type FraudVariant = "all" | "ex_fraud";
 export const OOCD_TYPES = [8, 22, 23, 24, 3, 2, 6, 7] as const;
 export type OocdType = (typeof OOCD_TYPES)[number];
 
+/**
+ * Small counts written out, so prose can agree with a list in code.
+ *
+ * The site read "six resolution types" on five pages for months after outcomes
+ * 23 and 24 joined the totals, because the count was typed into the sentence
+ * rather than taken from the list. Anything that tells a reader how many types
+ * a figure counts now derives the word, and a type added to OOCD_TYPES moves
+ * the prose with it.
+ */
+const COUNT_WORDS = [
+  "no",
+  "one",
+  "two",
+  "three",
+  "four",
+  "five",
+  "six",
+  "seven",
+  "eight",
+  "nine",
+  "ten",
+];
+
+export const inWords = (count: number): string =>
+  COUNT_WORDS[count] ?? count.toLocaleString("en-GB");
+
+/** "22, 23 and 24", for a sentence that has to name the types themselves. */
+export const listInWords = (values: readonly number[]): string => {
+  if (values.length === 0) return "none";
+  if (values.length === 1) return String(values[0]);
+  return `${values.slice(0, -1).join(", ")} and ${values[values.length - 1]}`;
+};
+
+/** How many out of court types a total on this site counts, in words. */
+export const OOCD_TYPE_COUNT_WORD = inWords(OOCD_TYPES.length);
+
 export const OUTCOME_SHORT_LABELS: Record<number, string> = {
   0: "Not yet assigned an outcome",
   1: "Charge or summons",
