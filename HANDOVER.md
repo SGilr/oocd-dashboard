@@ -313,9 +313,19 @@ It needs two repository settings, under Settings, Actions, General, Workflow
 permissions: read and write permissions, and permission for Actions to create
 pull requests. Without both it does the work and fails at the last step.
 
+The pull request it opens cannot currently be merged, because the ruleset on
+`main` requires checks that a pull request pushed with `GITHUB_TOKEN` never
+gets. See Outstanding, which is the first item there. Settle it before
+5 February 2027.
+
 You can run it by hand from the Actions tab. It was tested that way on
-26 August 2026 and correctly opened nothing, the tables being unchanged, and
-again on 9 December 2026, when it brought in the subgroup table.
+26 August 2026 and correctly opened nothing, the tables being unchanged, on
+9 December 2026, when it brought in the subgroup table, and on 11 December 2026,
+when it again opened nothing. That last run is the only test so far of the
+change detection against an unchanged edition on a real dispatch, which is the
+case it was written for: not one of the twelve files it downloaded differed by a
+byte from the copies taken two days earlier, and it said so rather than opening
+a pull request about timestamps.
 
 It takes one input, `survey_only`. With it set, the refresh is skipped and the
 run only reports every offence subgroup spelling in every year, which is what
@@ -344,11 +354,57 @@ on `main`. See Outstanding.
    a fall in 22 matched by counts in 23 and 24 is the change of code, not a
    change of practice.
 
+## Repository settings
+
+`main` is protected by a repository ruleset named "Protect main", targeting the
+default branch, active, with no bypass actors. It requires the status checks
+`ETL` and `Site`, which are the job names inside the "Checks" workflow rather
+than the workflow name, and it blocks deletion and non fast forward pushes. Set
+up on 11 December 2026. Every push to `main` deploys, so this is what stands
+between a red commit and the live site.
+
+Two things it does not do, worth knowing before relying on it. It does not
+require a branch to be up to date with `main` before merging, so a pull request
+can merge on checks that ran against an older base. And it does not require a
+review, so one person can still merge their own work.
+
+"Automatically delete head branches" is on, and the merged branches were cleared
+on 11 December 2026. Two branches should normally exist, and only two. `main`,
+and `handover/capacity-page`, which is unmerged, has no pull request, and holds
+the only copy of the 1,575 line standalone capacity kit outside the history.
+Take a copy before deleting that one. `data/quarterly-refresh` comes and goes:
+the refresh workflow creates it when it has something to open a pull request
+about and deletes it when that pull request closes, so its absence is the normal
+resting state. An earlier version of this handover said to keep it. That was
+wrong.
+
 ## Outstanding
 
-Nothing blocking the site. The first two are settled matters, recorded here
-because they look like faults and are not; the rest are jobs. In rough order
-of how much they matter:
+Nothing blocking the site today, though the first item will block the February
+refresh. That one is the only job here. The rest are settled matters, recorded
+because they look like faults and are not.
+
+**The refresh pull request cannot be merged as things stand.** The ruleset
+requires `ETL` and `Site` on anything merging into `main`, and the refresh pull
+request carries neither. GitHub does not trigger workflows for a push made with
+`GITHUB_TOKEN`, which is why the refresh runs the same checks inside its own run
+and explains that in the pull request body. Those runs belong to the refresh
+workflow rather than to the pull request's head commit, so the required checks
+never report and the merge stays blocked. This is measured, not predicted: the
+head commits of the two refresh pull requests opened so far, #1 and #17, each
+carry exactly one check run, the Cloudflare Workers build, which runs because
+Cloudflare uses its own integration rather than Actions. Neither carries `ETL`
+or `Site`. The next scheduled refresh is 5 February 2027.
+
+Two ways out. Give `.github/workflows/ci.yml` a `workflow_dispatch` trigger and
+have the refresh dispatch it against `data/quarterly-refresh` once the pull
+request exists, which needs `actions: write` on that job. A dispatched run
+should report check runs against that commit, because the restriction is on
+push and pull request events rather than on explicit dispatch, but that wants
+testing with a manual dispatch before February rather than being found out on
+the day. The alternative is to push the refresh branch with a token that is not
+`GITHUB_TOKEN`, which means a stored secret to look after and rotate. The first
+is self contained and is the one to try.
 
 **The published reconciliation targets for 2025/26 are floors, and that is the
 final answer rather than a job waiting to be done.** Both published targets in
@@ -408,16 +464,6 @@ place: a reworded report alone yields `changed=false`, and a moved figure still
 yields `changed=true` with the report beside it. A third checks that everything
 `WATCHED` names is also in the workflow's `add-paths`, so a path can never open
 a pull request it then fails to reach.
-
-**Repository settings.** `main` has no branch protection. Requiring the `ETL` and
-`Site` checks would stop a red commit reaching the live site, which deploys on
-every push. Those are the job names inside the "Checks" workflow, not the
-workflow name. "Automatically delete head branches" is off, which is why
-thirteen merged branches are still on the remote; they can be deleted from the
-branches page. Two branches that look spare are not: `data/quarterly-refresh` is
-the branch the refresh workflow pushes to, and `handover/capacity-page` is
-unmerged with no pull request and holds the only copy of the standalone capacity
-kit outside the history. Both of these have to be done in the GitHub UI.
 
 **The court caseload figure on `/charges` is a fixed quotation.** It cites the
 open magistrates' caseload at the end of September 2026 from Criminal court
