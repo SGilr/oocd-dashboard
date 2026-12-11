@@ -316,7 +316,7 @@ class TestVintageAwareReconciliation:
         return tables_from([row], name="national_year")
 
     def _run(self, tmp_path, monkeypatch, *, value, derived, describes, read,
-             floor_tolerance=None):
+             floor_tolerance=None, extra=None, also=None):
         import validate as v
 
         target = {
@@ -332,8 +332,11 @@ class TestVintageAwareReconciliation:
         }
         if floor_tolerance is not None:
             target["floor_tolerance_pct"] = floor_tolerance
+        if extra:
+            target.update(extra)
+        targets = [target] + list(also or [])
         path = tmp_path / "reconciliation.yml"
-        path.write_text(yaml.safe_dump({"targets": [target]}), encoding="utf-8")
+        path.write_text(yaml.safe_dump({"targets": targets}), encoding="utf-8")
         monkeypatch.setattr(v, "RECONCILIATION_PATH", path)
 
         report = Report()
@@ -385,3 +388,197 @@ class TestVintageAwareReconciliation:
             describes="mar2026-230726.xlsx", read="mar2026-221026.xlsx",
         )
         assert any("resting on floors" in f["detail"] for f in report.flags)
+
+
+class TestATargetThatCannotBeRestored:
+    """Some stale targets can never become exact again.
+
+    The Home Office republished the open data tables for the year ending March
+    2026 on 22 October 2026 without revising the bulletin that described them,
+    and the next annual bulletin covers the following year. So the figure the
+    published targets hold describes tables the extract no longer reads, and no
+    figure will ever describe the ones it does. Telling a reader to go and
+    update the target from the current bulletin is then an instruction to find
+    a document that was never written, and it would stand in the validation
+    output for as long as the file exists.
+    """
+
+    _manifest = staticmethod(TestVintageAwareReconciliation._manifest)
+    _tables = staticmethod(TestVintageAwareReconciliation._tables)
+    _run = TestVintageAwareReconciliation._run
+
+    def _stale_flag(self, report):
+        return next(f for f in report.flags if "used as a floor" in f["detail"])
+
+    def test_by_default_a_stale_target_still_says_to_read_the_bulletin(
+        self, tmp_path, monkeypatch
+    ):
+        report = self._run(
+            tmp_path, monkeypatch, value=447514, derived=486106,
+            describes="mar2026-230726.xlsx", read="mar2026-221026.xlsx",
+        )
+        assert "Read the current bulletin" in self._stale_flag(report)["detail"]
+
+    def test_an_unrestorable_target_reports_its_reason_instead(
+        self, tmp_path, monkeypatch
+    ):
+        report = self._run(
+            tmp_path, monkeypatch, value=447514, derived=486106,
+            describes="mar2026-230726.xlsx", read="mar2026-221026.xlsx",
+            extra={
+                "exact_check_restorable": False,
+                "stale_note": "The bulletin was never revised.",
+            },
+        )
+        detail = self._stale_flag(report)["detail"]
+        assert "The bulletin was never revised." in detail
+        assert "Read the current bulletin" not in detail
+
+    def test_an_unrestorable_target_without_a_note_still_explains_itself(
+        self, tmp_path, monkeypatch
+    ):
+        report = self._run(
+            tmp_path, monkeypatch, value=447514, derived=486106,
+            describes="mar2026-230726.xlsx", read="mar2026-221026.xlsx",
+            extra={"exact_check_restorable": False},
+        )
+        detail = self._stale_flag(report)["detail"]
+        assert "cannot be" in detail and "restored" in detail
+        assert "Read the current bulletin" not in detail
+
+    def test_it_is_still_a_floor_and_a_fall_still_fails(self, tmp_path, monkeypatch):
+        # Saying the check cannot be made exact must not turn it off. A later
+        # edition reporting fewer outcomes is still not something revision
+        # explains, whatever the bulletin did.
+        report = self._run(
+            tmp_path, monkeypatch, value=447514, derived=400000,
+            describes="mar2026-230726.xlsx", read="mar2026-221026.xlsx",
+            extra={
+                "exact_check_restorable": False,
+                "stale_note": "The bulletin was never revised.",
+            },
+        )
+        assert any("BELOW the published" in f["detail"] for f in report.failures)
+
+    def test_the_fields_reach_the_report_so_the_site_can_render_them(
+        self, tmp_path, monkeypatch
+    ):
+        report = self._run(
+            tmp_path, monkeypatch, value=447514, derived=486106,
+            describes="mar2026-230726.xlsx", read="mar2026-221026.xlsx",
+            extra={
+                "exact_check_restorable": False,
+                "stale_note": "The bulletin was never revised.",
+            },
+        )
+        flag = self._stale_flag(report)
+        assert flag["exact_check_restorable"] is False
+        assert flag["stale_note"] == "The bulletin was never revised."
+
+    def test_all_published_unrestorable_changes_the_summary(self, tmp_path, monkeypatch):
+        report = self._run(
+            tmp_path, monkeypatch, value=447514, derived=486106,
+            describes="mar2026-230726.xlsx", read="mar2026-221026.xlsx",
+            extra={
+                "exact_check_restorable": False,
+                "stale_note": "The bulletin was never revised.",
+            },
+        )
+        summary = next(
+            f for f in report.flags if "No published target describes" in f["detail"]
+        )
+        assert "floors on purpose" in summary["detail"]
+        assert not any("resting on floors. Read" in f["detail"] for f in report.flags)
+
+    def test_one_restorable_among_them_keeps_the_old_summary(self, tmp_path, monkeypatch):
+        # A revision exists for one of them, so somebody should type it in and
+        # the message must keep saying so.
+        report = self._run(
+            tmp_path, monkeypatch, value=447514, derived=486106,
+            describes="mar2026-230726.xlsx", read="mar2026-221026.xlsx",
+            extra={"exact_check_restorable": False, "stale_note": "Never revised."},
+            also=[
+                {
+                    "id": "oocd-2025-26",
+                    "kind": "published",
+                    "financial_year": "2025/26",
+                    "measure": "oocd_total",
+                    "basis": "closed",
+                    "fraud_variant": "all",
+                    "value": 1,
+                    "tolerance_pct": 0.01,
+                    "source_file": "mar2026-230726.xlsx",
+                }
+            ],
+        )
+        assert any("resting on floors" in f["detail"] for f in report.flags)
+
+    def test_an_exact_recomputation_target_is_counted_in_the_summary(
+        self, tmp_path, monkeypatch
+    ):
+        report = self._run(
+            tmp_path, monkeypatch, value=447514, derived=486106,
+            describes="mar2026-230726.xlsx", read="mar2026-221026.xlsx",
+            extra={"exact_check_restorable": False, "stale_note": "Never revised."},
+            also=[
+                {
+                    "id": "charge-2025-26-recomputed",
+                    "kind": "recomputation",
+                    "financial_year": "2025/26",
+                    "measure": "charge_total",
+                    "basis": "closed",
+                    "fraud_variant": "all",
+                    "value": 486106,
+                    "tolerance_pct": 0.01,
+                    "source_file": "mar2026-221026.xlsx",
+                }
+            ],
+        )
+        summary = next(
+            f for f in report.flags if "No published target describes" in f["detail"]
+        )
+        assert "1 recomputation target" in summary["detail"]
+        assert "not resting on floors alone" in summary["detail"]
+
+
+class TestTheRealTargetsFile:
+    """etl/reconciliation.yml is the one place the published figures live.
+
+    These check the file in the repository rather than a fixture, because the
+    cost of a target that quietly stops meaning anything is the whole
+    traceability claim the site rests on.
+    """
+
+    @staticmethod
+    def _targets():
+        import validate as v
+
+        with v.RECONCILIATION_PATH.open(encoding="utf-8") as handle:
+            return (yaml.safe_load(handle) or {}).get("targets") or []
+
+    def test_every_target_names_the_edition_it_describes(self):
+        for target in self._targets():
+            assert target.get("source_file"), target["id"]
+
+    def test_a_target_that_cannot_be_restored_says_why(self):
+        for target in self._targets():
+            if target.get("exact_check_restorable", True):
+                continue
+            note = target.get("stale_note") or ""
+            assert len(note) > 80, (
+                f"{target['id']} is marked unrestorable with no usable reason. "
+                "The reason is what a reader gets instead of the advice to "
+                "read the bulletin, so it has to say what happened."
+            )
+
+    def test_only_published_targets_are_marked_unrestorable(self):
+        # A recomputation target is a pivot of a file. If the file is still
+        # downloadable the pivot can be redone, so the idea does not apply and
+        # the flag would only hide a target nobody has refreshed.
+        for target in self._targets():
+            if not target.get("exact_check_restorable", True):
+                assert target.get("kind", "published") == "published", target["id"]
+
+    def test_there_is_still_a_published_target(self):
+        kinds = {t.get("kind", "published") for t in self._targets()}
+        assert "published" in kinds

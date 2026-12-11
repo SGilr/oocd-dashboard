@@ -33,12 +33,28 @@ VOLATILE_KEYS = frozenset(
     {"generated_at", "retrieved_at", "manifest_generated_at", "builtAt"}
 )
 
-# Everything a refresh may legitimately alter.
+# Everything a refresh may legitimately alter, and that is worth opening a pull
+# request for.
+#
+# data/validation-report.json is deliberately not here, although the refresh
+# regenerates it and the workflow commits it. The report is a description of the
+# data, so on its own it is never a reason to ask for a review: it would open a
+# pull request on a run where nothing was published, which is exactly the noise
+# this script exists to stop. It rides along in the workflow's add-paths
+# instead, so it is reviewed with the figures it describes. Its only field that
+# differs between two runs of the same data is generated_at, which
+# strip_volatile removes, so adding it here would not immediately break
+# anything; it would simply make the report able to speak for the data, and it
+# cannot.
 WATCHED = (
     "data/manifest.json",
     "data/processed",
     "etl/annotations.yml",
 )
+
+# Regenerated and committed by the refresh, but never grounds for a pull
+# request. Named so the rule is testable rather than a matter of remembering.
+PASSENGERS = ("data/validation-report.json",)
 
 
 def strip_volatile(value):

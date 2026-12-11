@@ -198,9 +198,15 @@ jobs:
           body: ${{ steps.summary.outputs.body }}
           labels: data-refresh
           delete-branch: true
+          # The validation report travels with the data it describes, so it is
+          # reviewed alongside the figures rather than drifting out of date on
+          # the default branch. It is deliberately absent from the list
+          # etl/refresh_changed.py watches: it must never be the reason a pull
+          # request opens, only a passenger on one.
           add-paths: |
             data/processed
             data/manifest.json
+            data/validation-report.json
             etl/annotations.yml
 
       - name: Report when nothing changed

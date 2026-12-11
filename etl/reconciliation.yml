@@ -10,6 +10,12 @@
 #     outside the open data tables. At least one is required before a build on
 #     live data will pass.
 #
+#   kind: recomputation
+#     The same source computed by a different route, for example a pivot table
+#     built by hand in Excel. This catches implementation error, which is most
+#     of what goes wrong, but it cannot catch a misunderstanding shared by both
+#     routes. Useful, and not a substitute for the above.
+#
 # A figure describes one edition of one file, so every target names the file it
 # describes in `source_file`. The Home Office revises and republishes the
 # outcomes files: the years to March 2024, 2025 and 2026 were all republished on
@@ -22,11 +28,13 @@
 # resting on floors has no exact external check and the figures should be
 # refreshed from the current bulletin.
 #
-#   kind: recomputation
-#     The same source computed by a different route, for example a pivot table
-#     built by hand in Excel. This catches implementation error, which is most
-#     of what goes wrong, but it cannot catch a misunderstanding shared by both
-#     routes. Useful, and not a substitute for the above.
+# Sometimes they cannot be. The Home Office republishes the open data tables
+# without always revising the bulletin that described them, and a bulletin
+# covers one year, so once the next one moves on to the following year no
+# published figure will ever describe the republished tables. A target in that
+# position carries `exact_check_restorable: false` and a `stale_note` saying
+# why, and the flag reports the note rather than telling a reader to go and read
+# a bulletin that does not exist. The target stays a floor on purpose.
 #
 # Fields
 #   id             stable identifier
@@ -43,6 +51,12 @@
 #                  before the build stops. Default 0.5.
 #   source_file    the outcomes file the figure describes, as named in
 #                  data/manifest.json
+#   exact_check_restorable
+#                  defaults to true. Set it false when no published figure
+#                  describes a later edition and none is expected, so the target
+#                  cannot be brought back to an exact check.
+#   stale_note     why it cannot, reported in place of the usual advice to read
+#                  the current bulletin. Only read when the above is false.
 #   citation       Harvard reference, or how the recomputation was produced
 #   source_url     where the figure can be checked
 
@@ -53,13 +67,19 @@ targets:
     measure: charge_total
     basis: recorded
     fraud_variant: all
-    source_file: prc-outcomes-open-data-mar2026-tables-230726.xlsx
-    value: 447514
+    source_file: prc-outcomes-open-data-mar2026-tables-221026.xlsx
+    value: 486106
     tolerance_pct: 0.01
     citation: >-
-      Pivot table of the outcomes open data file for the year ending March 2026,
-      built independently in Excel, summing the recorded quarter column by
-      outcome group. Charged/Summonsed row.
+      Pivot of the outcomes open data file for the year ending March 2026 as
+      republished on 22 October 2026, summing the column for outcomes for
+      offences recorded in the quarter by outcome group, all 44 forces including
+      British Transport Police. Charged/Summonsed row. Built by a script that
+      does not import this pipeline, and checked by running the same script on
+      prc-outcomes-open-data-mar2026-tables-230726.xlsx, where it reproduces
+      that edition's figure of 447,514 exactly. Fraud and Computer Misuse Act
+      offences contribute nothing to any outcome group in either edition, so the
+      figure is the same with them and without them. Taken 11 December 2026.
     source_url: https://www.gov.uk/government/statistical-data-sets/police-recorded-crime-and-outcomes-open-data-tables
 
   - id: oocd-total-2025-26-recomputed
@@ -73,16 +93,20 @@ targets:
     outcome_types: [2, 3, 6, 7, 8, 22]
     basis: recorded
     fraud_variant: all
-    source_file: prc-outcomes-open-data-mar2026-tables-230726.xlsx
-    value: 240486
+    source_file: prc-outcomes-open-data-mar2026-tables-221026.xlsx
+    value: 255279
     tolerance_pct: 0.01
     citation: >-
-      Pivot table as above, summing the three out of court rows the Home Office
-      groups separately: Out-of-court (formal) 42,474, Out-of-court (informal)
-      174,735, and diversionary, educational or intervention activity 23,277.
-      Their sum is exactly the six outcome types this dashboard counted when the
-      figure was taken, which is an independent confirmation of the
-      classification.
+      Pivot as above, summing the three out of court rows the Home Office groups
+      separately: Out-of-court (formal), types 2, 3 and 6, 46,274; Out-of-court
+      (informal), types 7 and 8, 182,964; and diversionary, educational or
+      intervention activity, type 22, 26,041. Their sum is exactly the six
+      outcome types this target names, which is an independent confirmation of
+      the classification. Formal and informal together are 229,238, which is the
+      subtotal the published target below is compared against. Outcomes 23 and
+      24 are present in this edition as well, 90 and 79, and are outside this
+      figure because it counts the six types named rather than whatever the out
+      of court total holds at the time. Taken 11 December 2026.
     source_url: https://www.gov.uk/government/statistical-data-sets/police-recorded-crime-and-outcomes-open-data-tables
 
   - id: charge-total-2025-26-published
@@ -94,6 +118,17 @@ targets:
     source_file: prc-outcomes-open-data-mar2026-tables-230726.xlsx
     value: 447514
     tolerance_pct: 0.01
+    exact_check_restorable: false
+    stale_note: >-
+      The bulletin has not been revised and will not be: it reads Published
+      23 July 2026, with no last updated line and no correction note. The Home
+      Office republished the open data tables on 22 October 2026 without
+      revising it, so no published figure describes the edition the extract now
+      reads. The January 2027 release is a data table update rather than a
+      bulletin, and the next annual bulletin, due around July 2027, covers
+      2026/27. The exact published check for 2025/26 therefore cannot be
+      restored: this target is a floor on purpose, and the gap above it is
+      revision rather than drift. Checked 11 December 2026.
     citation: >-
       Home Office (2026) Crime outcomes in England and Wales 2025 to 2026,
       Table 3.1, number of outcomes assigned by offence type and outcome group,
@@ -114,6 +149,17 @@ targets:
     source_file: prc-outcomes-open-data-mar2026-tables-230726.xlsx
     value: 217209
     tolerance_pct: 0.01
+    exact_check_restorable: false
+    stale_note: >-
+      The bulletin has not been revised and will not be: it reads Published
+      23 July 2026, with no last updated line and no correction note. The Home
+      Office republished the open data tables on 22 October 2026 without
+      revising it, so no published figure describes the edition the extract now
+      reads. The January 2027 release is a data table update rather than a
+      bulletin, and the next annual bulletin, due around July 2027, covers
+      2026/27. The exact published check for 2025/26 therefore cannot be
+      restored: this target is a floor on purpose, and the gap above it is
+      revision rather than drift. Checked 11 December 2026.
     citation: >-
       Home Office (2026) Crime outcomes in England and Wales 2025 to 2026,
       Table 3.1, as above. The out-of-court formal and informal column, total

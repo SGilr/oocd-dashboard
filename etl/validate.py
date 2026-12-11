@@ -841,6 +841,8 @@ def check_reconciliation(tables: dict, manifest: dict, report: Report) -> None:
             "describes_file": describes,
             "file_read": read,
             "stale": stale,
+            "exact_check_restorable": target.get("exact_check_restorable", True),
+            "stale_note": target.get("stale_note"),
             "citation": target.get("citation"),
             "source_url": target.get("source_url"),
         }
@@ -888,13 +890,28 @@ def check_reconciliation(tables: dict, manifest: dict, report: Report) -> None:
                 **entry,
             )
         else:
+            if target.get("exact_check_restorable", True):
+                advice = (
+                    "Read the current bulletin and update the target to restore "
+                    "the exact check."
+                )
+            else:
+                # Telling a reader to read the current bulletin is wrong when
+                # there is no bulletin to read. A target that says so carries
+                # the reason, and the reason is reported in place of the advice
+                # so nobody spends an afternoon looking for a revision that was
+                # never published.
+                advice = target.get("stale_note") or (
+                    "No published figure describes the edition that was read, "
+                    "and none is expected, so the exact check cannot be "
+                    "restored. The target is a floor on purpose."
+                )
             report.flag(
                 "reconciliation",
                 f"{target['id']}: target is stale and was used as a floor only. "
                 f"It describes {describes}; the extract read {read}. Derived "
                 f"{derived:,} against the published {value:,}, "
-                f"{signed_pct:+.2f} per cent. Read the current bulletin and "
-                "update the target to restore the exact check.",
+                f"{signed_pct:+.2f} per cent. {advice}",
                 **entry,
             )
 
@@ -906,13 +923,47 @@ def check_reconciliation(tables: dict, manifest: dict, report: Report) -> None:
         and current_files.get(target["financial_year"]) == target.get("source_file")
     ]
     if published and not current:
-        report.flag(
-            "reconciliation",
-            "Every published target describes an earlier edition of the data "
-            "than the one read, so none of them is an exact check any more. "
-            "The build is resting on floors. Read the current bulletin and "
-            "update at least one target.",
-        )
+        # Resting on floors is worth saying loudly, but what to do about it
+        # differs. If a revision exists, somebody should type it in. If every
+        # target says no revision exists, the floors are the best check
+        # available and the message should not imply otherwise, or it will be
+        # read as an outstanding job for as long as the file lives.
+        unrestorable = [
+            target
+            for target in published
+            if not target.get("exact_check_restorable", True)
+        ]
+        recomputed_exact = [
+            target
+            for target in targets
+            if target.get("kind", "published") == "recomputation"
+            and target.get("source_file")
+            and current_files.get(target["financial_year"]) == target.get("source_file")
+        ]
+        if len(unrestorable) == len(published):
+            message = (
+                "No published target describes the edition of the data that was "
+                "read, and every one of them records that no revision exists to "
+                "move to. The published checks are floors on purpose. The next "
+                "exact published check arrives with the next bulletin that "
+                "covers a year in these tables."
+            )
+            if recomputed_exact:
+                message += (
+                    f" {len(recomputed_exact)} recomputation "
+                    f"{'target' if len(recomputed_exact) == 1 else 'targets'} "
+                    "still check exactly against the edition that was read, so "
+                    "the build is not resting on floors alone."
+                )
+            report.flag("reconciliation", message)
+        else:
+            report.flag(
+                "reconciliation",
+                "Every published target describes an earlier edition of the data "
+                "than the one read, so none of them is an exact check any more. "
+                "The build is resting on floors. Read the current bulletin and "
+                "update at least one target.",
+            )
 
 
 def check_provenance(manifest: dict, report: Report) -> None:
