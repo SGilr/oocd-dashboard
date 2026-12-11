@@ -49,6 +49,28 @@ const signed = (value: number) => `${value >= 0 ? "+" : "−"}${n(Math.abs(value
 const pct = (value: number | null) =>
   value === null ? "not available" : `${value >= 0 ? "+" : "−"}${Math.abs(value).toFixed(0)}%`;
 
+/**
+ * Figures in a sentence, which is not the same job as figures in a tile or a
+ * table cell. A leading plus sign is useful in a column of numbers and wrong in
+ * running prose: "20,448 more than in 2021/22" reads, "+20,448 since 2021/22"
+ * does not. The tile values and the table cells keep their signs.
+ */
+const moreOrFewer = (value: number) =>
+  `${n(Math.abs(value))} ${value < 0 ? "fewer" : "more"}`;
+
+/** "185,511 extra charges", "1,203 fewer charges". */
+const extraOrFewer = (value: number, noun: string) =>
+  `${n(Math.abs(value))} ${value < 0 ? "fewer" : "extra"} ${noun}`;
+
+/** "a rise of 8 per cent", "a fall of 8 per cent". */
+const riseOrFall = (value: number | null) =>
+  value === null
+    ? "a change with no baseline to measure it against"
+    : `a ${value < 0 ? "fall" : "rise"} of ${Math.abs(value).toFixed(0)} per cent`;
+
+/** Sentence case for a phrase written to sit mid sentence. */
+const upperFirst = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
 /** Percentage change, or null where the base is zero and a ratio has no meaning. */
 function change(from: number, to: number): number | null {
   return from === 0 ? null : ((to - from) / from) * 100;
@@ -141,6 +163,38 @@ const shareOfGrowth = (value: number) =>
 const sharePct = (value: number, places = 1) =>
   `${shareOfGrowth(value).toFixed(places).replace("-", "\u2212")}%`;
 
+/**
+ * What theft charges did over the period, in one clause.
+ *
+ * "More than doubled" is worth saying plainly where it is true, because a
+ * percentage above 100 is read slowly and a doubling is not. The zero baseline
+ * and the falling cases are handled because the clause is built from the data
+ * and the data will not always look like it does now.
+ */
+const theftNote = (() => {
+  if (!theft) return "No theft offences group is present in the derived tables.";
+
+  const doubled = theft.baseCharge > 0 && theft.latestCharge >= theft.baseCharge * 2;
+  const verb = doubled
+    ? "more than doubled"
+    : theft.chargePct === null
+      ? "moved"
+      : `${theft.chargePct < 0 ? "fell" : "rose"} by ${Math.abs(theft.chargePct).toFixed(0)} per cent`;
+
+  const movement =
+    theft.baseCharge === 0
+      ? `Theft charges went from none in ${BASELINE} to ${n(theft.latestCharge)}.`
+      : `Theft charges ${verb}, from ${n(theft.baseCharge)} to ${n(theft.latestCharge)}.`;
+
+  // A share of the rise means nothing when there was no rise, so say what
+  // happened instead of describing a share of it.
+  if (totalChargeChange <= 0 || theft.chargeChange <= 0) {
+    return `Charges overall ${totalChargeChange < 0 ? "fell" : "did not rise"} over the period, so this is a share of the movement rather than of a rise. ${movement}`;
+  }
+
+  return `Of the ${extraOrFewer(totalChargeChange, "charges")} since ${BASELINE}, ${n(theft.chargeChange)} were for theft offences. ${movement}`;
+})();
+
 const tiles = [
   {
     label: "Charges",
@@ -150,19 +204,17 @@ const tiles = [
   {
     label: `Change since ${BASELINE}`,
     value: signed(totalChargeChange),
-    note: `${pct(change(totalBaseCharge, totalLatestCharge))} on the ${BASELINE} figure.`,
+    note: `${upperFirst(riseOrFall(change(totalBaseCharge, totalLatestCharge)))} on the ${BASELINE} figure.`,
   },
   {
     label: "Out of court resolutions",
     value: n(totalLatestOocd),
-    note: `${latestYear}. ${signed(totalLatestOocd - totalBaseOocd)} since ${BASELINE}, ${pct(change(totalBaseOocd, totalLatestOocd))}.`,
+    note: `${latestYear}. ${upperFirst(moreOrFewer(totalLatestOocd - totalBaseOocd))} than in ${BASELINE}, ${riseOrFall(change(totalBaseOocd, totalLatestOocd))}.`,
   },
   {
-    label: theft ? "Theft offences, share of the growth" : "Largest group",
+    label: theft ? "Theft offences' share of the rise" : "Largest group",
     value: theft ? sharePct(theft.chargeChange, 0) : "not available",
-    note: theft
-      ? `Charges for theft offences rose by ${signed(theft.chargeChange)}, ${pct(theft.chargePct)}, which is this share of the national growth.`
-      : "No theft offences group is present in the derived tables.",
+    note: theftNote,
   },
 ];
 
@@ -251,11 +303,47 @@ const sharePlot = renderPlot(
 );
 
 // --- The same one level down ----------------------------------------------
+/**
+ * A subgroup small enough to be invisible is worse than absent on a chart: the
+ * bar is a hairline, the label takes a full row, and the eye spends time on a
+ * series that carries nothing. The two pre-2020/21 burglary names are the
+ * present case. They are the old spellings of Residential and Non-residential
+ * burglary, they stop when the subgroups were renamed part way through the
+ * period, and they carry single figures throughout.
+ *
+ * The floor is measured against the largest year in the period rather than
+ * against the first and last, so a subgroup that rose and fell back inside the
+ * period is still drawn. Everything stays in the table either way: this governs
+ * what is worth drawing, not what is published.
+ */
+const CHART_FLOOR = 50;
+
+const periodYears = financialYears.slice(
+  financialYears.indexOf(BASELINE),
+  financialYears.indexOf(latestYear) + 1
+);
+
+const peakCharges = new Map<string, number>();
+for (const fy of periodYears) {
+  for (const [key, pair] of subgroupTotals(fy)) {
+    peakCharges.set(key, Math.max(peakCharges.get(key) ?? 0, pair.charge));
+  }
+}
+
+const chartedSubgroups = subgroups.filter(
+  (entry) => (peakCharges.get(entry.key) ?? 0) >= CHART_FLOOR
+);
+const subgroupsOffChart = subgroups.length - chartedSubgroups.length;
+const offChartNote =
+  subgroupsOffChart > 0
+    ? ` Subgroups with fewer than ${CHART_FLOOR} charges in every year of the period are in the table but not the chart.`
+    : "";
+
 const subgroupPlot = renderPlot(
   {
     ...PLOT_BASE,
     width: 1120,
-    height: Math.max(260, subgroups.length * 26 + 60),
+    height: Math.max(260, chartedSubgroups.length * 26 + 60),
     marginLeft: 240,
     marginRight: 28,
     x: {
@@ -264,9 +352,9 @@ const subgroupPlot = renderPlot(
       tickFormat: (d: number) => n(d),
       ticks: 6,
     },
-    y: { label: null, domain: subgroups.map((entry) => entry.subgroup) },
+    y: { label: null, domain: chartedSubgroups.map((entry) => entry.subgroup) },
     marks: [
-      Plot.barX(subgroups, {
+      Plot.barX(chartedSubgroups, {
         y: "subgroup",
         x: "chargeChange",
         fill: "var(--series-1)",
@@ -279,7 +367,8 @@ const subgroupPlot = renderPlot(
   {
     title: `Change in charges by offence subgroup, ${BASELINE} to ${latestYear}`,
     description:
-      "A bar for each offence subgroup, ordered by the change in charges, largest first. Subgroups sit inside the offence groups in the chart above, and the table gives the group each one belongs to.",
+      "A bar for each offence subgroup, ordered by the change in charges, largest first. Subgroups sit inside the offence groups in the chart above, and the table gives the group each one belongs to." +
+      offChartNote,
   }
 );
 
@@ -353,6 +442,17 @@ const forceSummary = forces
     };
   })
   .sort((a, b) => b.chargeChange - a.chargeChange);
+
+/**
+ * True where some force's theft charges grew by more than its charges grew
+ * overall, which can only happen if charges for other offences fell. The table
+ * shows both columns side by side, so without this the reader is left to work
+ * out whether the larger theft figure is an error. Derived, because it is a
+ * claim about the data rather than a fixed fact about it.
+ */
+const theftOutrunsTotal = forceSummary.some(
+  (row) => row.theftChange > row.chargeChange
+);
 
 // One dated sentence, quoted from one edition, rather than a figure that
 // updates itself. The next edition is due in March 2027, and the Ministry of
@@ -534,7 +634,7 @@ const description = `Where charging has grown since ${BASELINE}, by offence grou
     title="Change in charges by offence subgroup"
     subtitle={`National, ${BASELINE} to ${latestYear}. Basis: ${BASIS_LABELS[basis].toLowerCase()}.`}
     plot={subgroupPlot}
-    description="A bar for each offence subgroup, ordered by the change in charges. The table gives the offence group each subgroup belongs to, and the out of court movement beside it."
+    description={`A bar for each offence subgroup, ordered by the change in charges. The table gives the offence group each subgroup belongs to, and the out of court movement beside it.${offChartNote}`}
     annotationIds={["offence-subgroups-restructured"]}
     table={{
       wide: true,
@@ -634,7 +734,7 @@ const description = `Where charging has grown since ${BASELINE}, by offence grou
       { key: "latestCharge", label: `Charges ${latestYear}`, numeric: true },
       { key: "chargeChange", label: "Change in charges", numeric: true },
       { key: "chargePct", label: "Change, per cent", numeric: true },
-      { key: "theftChange", label: "Of which theft", numeric: true },
+      { key: "theftChange", label: "Change in theft charges", numeric: true },
       { key: "oocdChange", label: "Change in out of court", numeric: true },
     ]}
     rows={forceSummary.map((row) => ({
@@ -647,6 +747,15 @@ const description = `Where charging has grown since ${BASELINE}, by offence grou
       oocdChange: signed(row.oocdChange),
     }))}
   />
+
+  {
+    theftOutrunsTotal && (
+      <p>
+        In some forces the change in theft charges is larger than the change in all
+        charges, because charges for other offences fell.
+      </p>
+    )
+  }
 
   <h2 id="h-downloads">The figures behind this page</h2>
 
