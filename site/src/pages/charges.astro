@@ -354,8 +354,13 @@ const forceSummary = forces
   })
   .sort((a, b) => b.chargeChange - a.chargeChange);
 
+// One dated sentence, quoted from one edition, rather than a figure that
+// updates itself. The next edition is due in March 2027, and the Ministry of
+// Justice plans to bring in new magistrates' caseload data from then, so the
+// series may change. The explicit date keeps the sentence accurate until
+// somebody reads the new edition and updates it by hand.
 const COURT_URL =
-  "https://www.gov.uk/government/statistics/criminal-court-statistics-quarterly-april-to-june-2026/criminal-court-statistics-quarterly-april-to-june-2026";
+  "https://www.gov.uk/government/statistics/criminal-court-statistics-quarterly-july-to-september-2026/criminal-court-statistics-quarterly-july-to-september-2026";
 
 const title = "Charges and court demand";
 const description = `Where charging has grown since ${BASELINE}, by offence group and offence subgroup, nationally and for each of the ${forces.length} forces, with out of court resolution alongside.`;
@@ -433,18 +438,13 @@ const description = `Where charging has grown since ${BASELINE}, by offence grou
   <h2 id="h-court">The courts these charges reach</h2>
 
   <p>
-    At the end of June 2026 the magistrates' courts held an open caseload of 380,230
-    cases, a peak for the series, of which 184,261 were Single Justice Procedure cases
-    (Ministry of Justice, <a href={COURT_URL}><em>Criminal court statistics quarterly:
-    April to June 2026</em></a>, published 24 September 2026).
-  </p>
-
-  <p>
-    Two things about that figure. About half of it is Single Justice Procedure cases,
-    which a single magistrate decides on the papers without a hearing. And it counts
-    court cases, not offences, so it cannot be set against the outcome counts on this
-    page as though the two were the same unit. It is context for the charge count, not
-    a measure derived from it.
+    At the end of September 2026 the magistrates' courts had 385,502 open cases, the
+    highest since the comparable series began in 2019. Just under half (47 per cent)
+    were Single Justice Procedure cases, which a single magistrate decides on the
+    papers without a hearing. The caseload counts court cases, not offences, so it
+    cannot be set against the charge figures on this page (Ministry of Justice,
+    <a href={COURT_URL}><em>Criminal court statistics quarterly: July to September
+    2026</em></a>, published 10 December 2026).
   </p>
 
   <h2 id="h-groups">Offence groups</h2>
