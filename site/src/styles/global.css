@@ -277,6 +277,18 @@ samp {
   font-size: 0.9em;
 }
 
+/* The one pre block on this site holds the curl and git clone lines on /data,
+   and those URLs are longer than a phone screen. The browser default of
+   white-space: pre keeps them on one line, so the whole page scrolled sideways
+   to reach the end of them: 519px of it at 390px wide. Soft wrapping keeps them
+   inside the page without a scrolling box, which would have to be focusable and
+   labelled to stay keyboard accessible. It also inserts no characters, so a
+   command copied out of the block still pastes as the single line it is. */
+pre {
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+
 .lede {
   font-size: 1.15rem;
   color: var(--ink-2);
