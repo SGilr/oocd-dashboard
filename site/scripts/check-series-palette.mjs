@@ -58,6 +58,17 @@ function token(name, from, to) {
 // The six series plus the charge comparator, which is drawn from the same
 // family and sits on the same surface.
 const MARKS = ["series-8", "series-22", "series-3", "series-2", "series-6", "series-7", "series-1", "series-oocd"];
+
+// The earlier period against the latest one, on the step charts on /charges.
+// They are checked as a pair rather than added to MARKS because they are one
+// neutral at two levels, so they would never clear Delta E 5 against
+// --series-1, the neutral in the categorical set. They never appear in the
+// same chart as it: requiring separation there would force an arbitrary hue
+// and put a resolution type's colour on a period, which is the collision
+// --series-oocd exists to avoid. What matters is that the two read apart from
+// each other and that each is visible on the surface, which is what is
+// checked below.
+const PAIR = ["period-earlier", "period-later"];
 const SCOPES = { light: [":root {", MEDIA], dark: [THEME, END] };
 const VISION = ["normal", "protanopia", "deuteranopia"];
 const CONTRAST_TARGET = 3;
@@ -135,6 +146,32 @@ for (const [theme, [from, to]] of Object.entries(SCOPES)) {
     if (ratio < CONTRAST_TARGET) {
       problems.push(
         `${theme}: --${mark} is ${ratio.toFixed(2)}:1 against --surface-1, below ${CONTRAST_TARGET}:1`
+      );
+    }
+  }
+
+  for (const mark of PAIR) {
+    const ratio = contrast(token(mark, from, to), surface);
+    if (ratio < CONTRAST_TARGET) {
+      problems.push(
+        `${theme}: --${mark} is ${ratio.toFixed(2)}:1 against --surface-1, below ${CONTRAST_TARGET}:1`
+      );
+    }
+  }
+
+  for (const vision of VISION) {
+    const distance = deltaE(
+      simulate(token(PAIR[0], from, to), vision),
+      simulate(token(PAIR[1], from, to), vision)
+    );
+    if (distance < worstSeparation) {
+      worstSeparation = distance;
+      worstWhere = `${theme}, ${vision}, --${PAIR[0]} and --${PAIR[1]}`;
+    }
+    if (distance < SEPARATION_TARGET) {
+      problems.push(
+        `${theme}, ${vision}: --${PAIR[0]} and --${PAIR[1]} are Delta E ` +
+          `${distance.toFixed(1)} apart, below ${SEPARATION_TARGET}`
       );
     }
   }

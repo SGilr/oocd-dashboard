@@ -582,3 +582,242 @@ class TestTheRealTargetsFile:
     def test_there_is_still_a_published_target(self):
         kinds = {t.get("kind", "published") for t in self._targets()}
         assert "published" in kinds
+
+
+# ---------------------------------------------------------------------------
+# The Ministry of Justice reconciliation gate
+# ---------------------------------------------------------------------------
+
+import validate  # noqa: E402
+from validate import check_moj_reconciliation  # noqa: E402
+
+REAL = {"provenance": "home_office_open_data"}
+
+
+def moj_tables(rows=None):
+    """Derived tables shaped as etl/transform.py writes them."""
+    rows = rows or [
+        {
+            "period": "2026",
+            "period_label": "year ending June 2026",
+            "offence_set": "theft",
+            "sex": "All",
+            "measure": "immediate_custody",
+            "value": 21804,
+        }
+    ]
+    return {
+        "moj_court_outcomes": {"rows": rows},
+        "moj_prison_admissions": {"rows": []},
+        "moj_prison_population": {"rows": []},
+    }
+
+
+def write_targets(tmp_path, monkeypatch, targets):
+    path = tmp_path / "reconciliation_moj.yml"
+    path.write_text(yaml.safe_dump({"targets": targets}), encoding="utf-8")
+    monkeypatch.setattr(validate, "RECONCILIATION_MOJ_PATH", path)
+    return path
+
+
+def value_target(expected=21804, **overrides):
+    target = {
+        "id": "theft_immediate_custody_2026",
+        "kind": "value",
+        "table": "moj_court_outcomes",
+        "select": {"offence_set": "theft", "sex": "All", "measure": "immediate_custody"},
+        "period": "2026",
+        "value": expected,
+        "citation": "Ministry of Justice (2026) Criminal justice statistics quarterly.",
+    }
+    target.update(overrides)
+    return target
+
+
+class TestMojReconciliation:
+    """This gate is the only check the readers ever get against a real file.
+
+    gov.uk is unreachable from the build container, so these targets never run
+    here. That is exactly why the gate itself has to be tested: a check that
+    silently passes everything would read as assurance that the prison figures
+    had been verified, when nothing had looked at them.
+    """
+
+    def test_a_figure_that_matches_passes(self, tmp_path, monkeypatch):
+        write_targets(tmp_path, monkeypatch, [value_target()])
+        report = Report()
+        check_moj_reconciliation(moj_tables(), REAL, report)
+        assert report.failures == []
+
+    def test_a_figure_that_does_not_match_fails(self, tmp_path, monkeypatch):
+        write_targets(tmp_path, monkeypatch, [value_target(expected=21000)])
+        report = Report()
+        check_moj_reconciliation(moj_tables(), REAL, report)
+        assert len(report.failures) == 1
+        detail = report.failures[0]["detail"]
+        assert "21,804" in detail and "21,000" in detail
+
+    def test_the_failure_names_the_publication_it_came_from(self, tmp_path, monkeypatch):
+        write_targets(tmp_path, monkeypatch, [value_target(expected=1)])
+        report = Report()
+        check_moj_reconciliation(moj_tables(), REAL, report)
+        assert "Criminal justice statistics quarterly" in report.failures[0]["detail"]
+
+    def test_a_tolerance_is_honoured(self, tmp_path, monkeypatch):
+        write_targets(
+            tmp_path, monkeypatch, [value_target(expected=21800, tolerance=5)]
+        )
+        report = Report()
+        check_moj_reconciliation(moj_tables(), REAL, report)
+        assert report.failures == []
+
+    def test_a_suppressed_figure_is_not_read_as_a_match_for_zero(
+        self, tmp_path, monkeypatch
+    ):
+        write_targets(tmp_path, monkeypatch, [value_target(expected=0)])
+        rows = moj_tables()["moj_court_outcomes"]["rows"]
+        rows[0]["value"] = None
+        report = Report()
+        check_moj_reconciliation({"moj_court_outcomes": {"rows": rows}}, REAL, report)
+        assert len(report.failures) == 1
+        assert "suppressed" in report.failures[0]["detail"]
+
+    def test_a_target_that_matches_no_row_fails(self, tmp_path, monkeypatch):
+        write_targets(tmp_path, monkeypatch, [value_target(period="2099")])
+        report = Report()
+        check_moj_reconciliation(moj_tables(), REAL, report)
+        assert "no derived row matched" in report.failures[0]["detail"]
+
+    def test_an_ambiguous_selection_fails_rather_than_picking_one(
+        self, tmp_path, monkeypatch
+    ):
+        rows = moj_tables()["moj_court_outcomes"]["rows"]
+        rows.append(dict(rows[0], value=99))
+        write_targets(tmp_path, monkeypatch, [value_target()])
+        report = Report()
+        check_moj_reconciliation({"moj_court_outcomes": {"rows": rows}}, REAL, report)
+        assert "2 rows matched" in report.failures[0]["detail"]
+
+    def test_a_split_whose_parts_do_not_come_to_the_whole_fails(
+        self, tmp_path, monkeypatch
+    ):
+        rows = [
+            {"period": "2026", "offence_set": "theft", "sex": sex, "value": value}
+            for sex, value in (("Female", 10), ("Male", 20), ("All", 40))
+        ]
+        write_targets(
+            tmp_path,
+            monkeypatch,
+            [
+                {
+                    "id": "theft_by_sex",
+                    "kind": "split",
+                    "table": "moj_court_outcomes",
+                    "select": {"offence_set": "theft"},
+                    "period": "2026",
+                    "parts": {"Female": 10, "Male": 20},
+                    "whole": 40,
+                }
+            ],
+        )
+        report = Report()
+        check_moj_reconciliation({"moj_court_outcomes": {"rows": rows}}, REAL, report)
+        assert any("come to 30" in item["detail"] for item in report.failures)
+
+    def test_a_split_may_declare_that_its_parts_do_not_sum(self, tmp_path, monkeypatch):
+        """Published sex splits omit the rows where sex is not known."""
+        rows = [
+            {"period": "2026", "offence_set": "theft", "sex": sex, "value": value}
+            for sex, value in (("Female", 10), ("Male", 20), ("All", 40))
+        ]
+        write_targets(
+            tmp_path,
+            monkeypatch,
+            [
+                {
+                    "id": "theft_by_sex",
+                    "kind": "split",
+                    "table": "moj_court_outcomes",
+                    "select": {"offence_set": "theft"},
+                    "period": "2026",
+                    "parts": {"Female": 10, "Male": 20},
+                    "whole": 40,
+                    "parts_sum_to_whole": False,
+                }
+            ],
+        )
+        report = Report()
+        check_moj_reconciliation({"moj_court_outcomes": {"rows": rows}}, REAL, report)
+        assert report.failures == []
+
+    def test_a_movement_with_the_wrong_change_fails(self, tmp_path, monkeypatch):
+        rows = [
+            {
+                "period": period,
+                "offence_set": "theft",
+                "sex": "All",
+                "measure": "immediate_custody",
+                "value": value,
+            }
+            for period, value in (("2022", 100), ("2026", 150))
+        ]
+        write_targets(
+            tmp_path,
+            monkeypatch,
+            [
+                {
+                    "id": "theft_custody_movement",
+                    "kind": "movement",
+                    "table": "moj_court_outcomes",
+                    "select": {
+                        "offence_set": "theft",
+                        "sex": "All",
+                        "measure": "immediate_custody",
+                    },
+                    "from_period": "2022",
+                    "to_period": "2026",
+                    "from_value": 100,
+                    "to_value": 150,
+                    "change": 40,
+                    "change_pct": 40.0,
+                }
+            ],
+        )
+        report = Report()
+        check_moj_reconciliation({"moj_court_outcomes": {"rows": rows}}, REAL, report)
+        details = " ".join(item["detail"] for item in report.failures)
+        assert "the change is +50" in details
+        assert "50.0 per cent" in details
+
+    def test_a_kind_this_check_does_not_know_fails(self, tmp_path, monkeypatch):
+        write_targets(tmp_path, monkeypatch, [value_target(kind="trend")])
+        report = Report()
+        check_moj_reconciliation(moj_tables(), REAL, report)
+        assert "not one this check knows" in report.failures[0]["detail"]
+
+    def test_an_empty_target_file_fails_rather_than_passing_silently(
+        self, tmp_path, monkeypatch
+    ):
+        write_targets(tmp_path, monkeypatch, [])
+        report = Report()
+        check_moj_reconciliation(moj_tables(), REAL, report)
+        assert "records no targets" in report.failures[0]["detail"]
+
+    def test_fixtures_are_never_compared_with_a_published_figure(
+        self, tmp_path, monkeypatch
+    ):
+        """A fixture that satisfied a target would make the gate meaningless."""
+        write_targets(tmp_path, monkeypatch, [value_target(expected=1)])
+        report = Report()
+        check_moj_reconciliation(moj_tables(), {"provenance": "fixture"}, report)
+        assert report.failures == []
+        assert "must never be made to satisfy a target" in report.notes[0]["detail"]
+
+    def test_a_build_without_the_tables_says_so_rather_than_passing(
+        self, tmp_path, monkeypatch
+    ):
+        write_targets(tmp_path, monkeypatch, [value_target()])
+        report = Report()
+        check_moj_reconciliation({}, REAL, report)
+        assert report.failures == []
+        assert "not in this build" in report.notes[0]["detail"]

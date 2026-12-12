@@ -19,11 +19,32 @@ export interface RenderOptions {
 }
 
 export function renderPlot(options: Plot.PlotOptions, accessible: RenderOptions): string {
-  const figure = Plot.plot({
-    ...options,
-    document: dom.window.document,
-    style: { background: "transparent", overflow: "visible", ...(options.style as object) },
-  }) as unknown as Element;
+  // Plot reports a problem by calling console.warn and drawing a warning
+  // triangle in the corner of the chart. At build time nobody reads the
+  // console, and the triangle ships to the reader with no explanation of
+  // what it means. A chart Plot is unhappy about is a chart that cannot be
+  // trusted, so the warning stops the build instead.
+  const warnings: string[] = [];
+  const warn = console.warn;
+  console.warn = (...args: unknown[]) => {
+    warnings.push(args.map(String).join(" "));
+  };
+  let figure: Element;
+  try {
+    figure = Plot.plot({
+      ...options,
+      document: dom.window.document,
+      style: { background: "transparent", overflow: "visible", ...(options.style as object) },
+    }) as unknown as Element;
+  } finally {
+    console.warn = warn;
+  }
+  if (warnings.length > 0) {
+    throw new Error(
+      `Observable Plot warned while drawing "${accessible.title}":\n  ` +
+        warnings.join("\n  ")
+    );
+  }
 
   const svg = figure.tagName.toLowerCase() === "svg" ? figure : figure.querySelector("svg");
   if (!svg) return figure.outerHTML;
