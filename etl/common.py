@@ -124,7 +124,9 @@ NOT_ASSIGNED_TYPE = 0
 # Types that must appear in the data, because the classification depends on
 # them. A type outside this set can legitimately be absent from a year: the
 # year ending March 2026 file carries no type 19, for instance. Outcomes 23 and
-# 24 are not essential, because no year before 2026/27 can contain them.
+# 24 are not essential: the counting rules introduce them in 2026/27, so a year
+# can legitimately carry no count under either, whatever OUTCOME_FIRST_YEAR
+# allows.
 ESSENTIAL_TYPES: tuple[int, ...] = (1, 2, 3, 6, 7, 8, 22)
 
 # The out of court resolution types. Outcome 4, taken into consideration, is

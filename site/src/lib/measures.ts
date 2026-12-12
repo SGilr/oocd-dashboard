@@ -104,10 +104,12 @@ export function compute(id: MeasureId, row: CountRow, options: MeasureOptions): 
   }
 
   // The denominator is fixed and does not follow the resolution subset control.
-  // Positive outcomes are charge or summons plus all six out of court types,
-  // whichever types are selected, so the shares for the six types add up to the
-  // share for all six together. Narrowing the denominator with the numerator
-  // would make every subset look larger than it is.
+  // Positive outcomes are charge or summons plus every out of court type in
+  // OOCD_TYPES, whichever types are selected, so the shares for a subset add up
+  // to the share for all of them together. Narrowing the denominator with the
+  // numerator would make every subset look larger than it is. The ETL builds
+  // the positive column from the same list, so this holds as the list changes:
+  // it already covers outcomes 23 and 24.
   const denominator =
     id === "share_positive"
       ? value(row, basis, variant, "positive")
