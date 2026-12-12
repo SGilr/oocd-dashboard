@@ -593,6 +593,16 @@ figcaption p {
 
 .table-scroll {
   overflow-x: auto;
+
+  /* A containing block for anything absolutely positioned inside the box, so
+     overflow-x clips it. Without this, the .visually-hidden spans in the wide
+     comparison table are laid out against the body instead: their 1px boxes sit
+     at the static position of the cell they belong to, which on a phone is well
+     past the right edge of the screen, and the whole page scrolled sideways to
+     reach them. Their own cells were clipped here all along, so nothing visible
+     moved and the overflow was invisible to a scan of element rectangles. */
+  position: relative;
+
   border: 1px solid var(--rule);
   border-radius: var(--radius);
   background: var(--surface-1);
