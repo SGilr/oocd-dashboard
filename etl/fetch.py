@@ -48,11 +48,12 @@ from common import (  # noqa: E402
     write_json,
 )
 from moj_sources import (  # noqa: E402
+    MATCHED as MOJ_MATCHED,
     MOJ_SOURCES,
     MojAsset,
     MojSource,
     discover as discover_moj,
-    link_titles,
+    explain as explain_moj,
 )
 
 LANDING_PAGE = (
@@ -511,13 +512,18 @@ def fetch_moj(session, args, paths, previous_manifest: dict) -> list[dict] | Non
 
     One file is wanted from each publication, and taking the wrong one would be
     worse than taking none: the pages carry several files whose titles differ
-    by a word. A source that matches nothing, or matches more than one file,
-    stops the run and prints every data file title on the page, so the
-    descriptor in etl/moj_sources.py can be corrected against what is actually
-    published rather than guessed at again.
+    by a word. Discovery runs over every source first and reports all of them
+    before anything is downloaded, so one run says what each of the four pages
+    now offers rather than stopping at the first that has been reworded.
+
+    A source that matches nothing, or more than one file, prints every data
+    file on its page with the test that file failed, so the descriptor in
+    etl/moj_sources.py can be corrected against what is published rather than
+    guessed at again.
     """
-    entries: list[dict] = []
     pages: dict[str, str] = {}
+    chosen: list[tuple[MojSource, MojAsset]] = []
+    failed: list[str] = []
 
     for source in MOJ_SOURCES:
         if source.landing_page not in pages:
@@ -534,27 +540,39 @@ def fetch_moj(session, args, paths, previous_manifest: dict) -> list[dict] | Non
             print(f"  {asset.title}")
             print(f"      {asset.url}")
 
-        if len(matched) != 1:
-            print(
-                f"\nERROR: {source.kind} matched {len(matched)} files on "
-                f"{source.landing_page}, and exactly one is needed. The data "
-                "files linked from that page are:",
-                file=sys.stderr,
-            )
-            for title in link_titles(html):
-                print(f"  {title}", file=sys.stderr)
-            print(
-                "Update the descriptor in etl/moj_sources.py to match the "
-                "published title. Do not hardcode an asset URL: they change at "
-                "every release.",
-                file=sys.stderr,
-            )
-            return None
-
-        if args.dry_run:
+        if len(matched) == 1:
+            chosen.append((source, matched[0]))
             continue
 
-        asset = matched[0]
+        failed.append(source.kind)
+        print(
+            f"\nERROR: {source.kind} matched {len(matched)} files on "
+            f"{source.landing_page}, and exactly one is needed. Every data file "
+            "on that page, with the test it failed:",
+            file=sys.stderr,
+        )
+        for candidate in explain_moj(html, source):
+            mark = "take" if candidate.verdict == MOJ_MATCHED else "pass"
+            print(f"  [{mark}] {candidate.title}", file=sys.stderr)
+            print(f"         {candidate.filename}", file=sys.stderr)
+            if candidate.verdict != MOJ_MATCHED:
+                print(f"         {candidate.verdict}", file=sys.stderr)
+
+    if failed:
+        print(
+            "\nUpdate the descriptors in etl/moj_sources.py for "
+            + ", ".join(failed)
+            + " to match the published titles. Do not hardcode an asset URL: "
+            "they change at every release.",
+            file=sys.stderr,
+        )
+        return None
+
+    if args.dry_run:
+        return []
+
+    entries: list[dict] = []
+    for source, asset in chosen:
         previous = _existing_entry(previous_manifest, asset.filename)
         target = paths.raw / asset.filename
         if previous and target.exists() and sha256_of(target) == previous.get("sha256") \
