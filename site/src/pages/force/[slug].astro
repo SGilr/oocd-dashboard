@@ -7,11 +7,17 @@ import DataTable from "../../components/DataTable.astro";
 import { renderResponsive as renderPlot, PLOT_BASE } from "../../lib/plot";
 import * as Plot from "@observablehq/plot";
 import { quantile } from "d3-array";
-import { DISPOSAL_SERIES } from "../../lib/palette";
+import {
+  BAND_COUNT_WORD,
+  COMBINED_BANDS_CLAUSE,
+  COMBINED_BANDS_SENTENCE,
+  DISPOSAL_SERIES,
+} from "../../lib/palette";
 import {
   BASIS_LABELS,
   NO_DENOMINATOR_FORCES,
   OOCD_TYPES,
+  OOCD_TYPE_COUNT_WORD,
   defaultBasis,
   denominators,
   financialYears,
@@ -205,7 +211,7 @@ const mixPlot = renderPlot(
   },
   {
     title: `${force.name} out of court resolutions by type and quarter`,
-    description: "A stacked area chart of the six resolution types.",
+    description: `A stacked area chart of the ${OOCD_TYPE_COUNT_WORD} resolution types in ${BAND_COUNT_WORD} bands. ${COMBINED_BANDS_SENTENCE}`.trim(),
   }
 );
 
@@ -248,7 +254,7 @@ const noDenominator = NO_DENOMINATOR_FORCES.has(force.name);
 
   <p class="lede">
     Out of court resolutions from {financialYears[0]} to {latestYear}, on the count basis
-    {BASIS_LABELS[basis].toLowerCase()}, with fraud offences included and all six
+    {BASIS_LABELS[basis].toLowerCase()}, with fraud offences included and all {OOCD_TYPE_COUNT_WORD}
     resolution types counted.
   </p>
 
@@ -264,7 +270,7 @@ const noDenominator = NO_DENOMINATOR_FORCES.has(force.name);
     <div class="tile">
       <p class="tile__label">Out of court resolutions</p>
       <p class="tile__value">{latestVolume.toLocaleString("en-GB")}</p>
-      <p class="tile__note">{latestYear}, all six types.</p>
+      <p class="tile__note">{latestYear}, all {OOCD_TYPE_COUNT_WORD} types.</p>
     </div>
     <div class="tile">
       <p class="tile__label">Change since {financialYears[0]}</p>
@@ -361,7 +367,7 @@ const noDenominator = NO_DENOMINATOR_FORCES.has(force.name);
     description={
       mixTotal === 0
         ? "This force records no out of court resolutions of any type in the period covered."
-        : "Each band is one resolution type, filled with both a colour and a texture so the six stay distinguishable in greyscale."
+        : `Each band is one resolution type${COMBINED_BANDS_CLAUSE ? `, ${COMBINED_BANDS_CLAUSE}` : ""}. The ${BAND_COUNT_WORD} bands are filled with both a colour and a texture, so they stay distinguishable in greyscale.`
     }
     notes={
       mixCorrected.length > 0
@@ -380,7 +386,7 @@ const noDenominator = NO_DENOMINATOR_FORCES.has(force.name);
       columns: [
         { key: "fy", label: "Financial year" },
         ...DISPOSAL_SERIES.map((series) => ({ key: `t${series.type}`, label: series.short, numeric: true })),
-        { key: "oocd", label: "All six types", numeric: true },
+        { key: "oocd", label: `All ${OOCD_TYPE_COUNT_WORD} types`, numeric: true },
         { key: "t1", label: "Charge or summons", numeric: true },
       ],
       rows: yearRows.map((row) => {
