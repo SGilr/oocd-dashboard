@@ -1858,7 +1858,7 @@ const quarterComparison = {
     </div>
   </form>
 
-  <p class="no-js-note">
+  <p class="no-js-note" id="force-controls-note">
     With JavaScript turned off the selector does nothing and the table below shows
     {firstForce.name}. Every force is in the summary table further down, and the
     <a href="/data">data page</a> has the full figures as CSV.
@@ -2038,7 +2038,13 @@ const quarterComparison = {
       const payload = JSON.parse(node.textContent || "{}") as Payload;
       const bySlug = new Map(payload.forces.map((force) => [force.slug, force]));
       const body = table.querySelector("tbody");
-      const caption = table.querySelector("caption");
+      // DataTable puts the caption in a paragraph above the scrolling box, not
+      // in a <caption> inside the table, and points the table at it with
+      // aria-labelledby. Looking for a <caption> element found nothing, so the
+      // assignment below was skipped and the caption kept naming the force the
+      // page was built with while the figures under it were another force's.
+      const captionId = table.getAttribute("aria-labelledby");
+      const caption = captionId ? document.getElementById(captionId) : null;
       const captionText = payload.caption;
 
       const n = (value: number) => value.toLocaleString("en-GB");
@@ -2089,6 +2095,13 @@ const quarterComparison = {
 
       select.addEventListener("change", () => draw(select.value));
       draw(select.value);
+
+      // Last, and only once the selector is wired and the table has been
+      // drawn. The note tells the reader that the selector does nothing, so it
+      // has to go when it stops being true, and it has to stay if anything
+      // above this line threw.
+      const note = document.getElementById("force-controls-note");
+      if (note) note.remove();
     }
   </script>
 </Layout>
