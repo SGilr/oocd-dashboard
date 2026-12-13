@@ -165,10 +165,13 @@ MOJ_SOURCES: tuple[MojSource, ...] = (
             "quarterly. Every custody type, remand included."
         ),
         period_kind="snapshot_date",
-        tables=("c Establishment*Sex*Offence group",),
+        tables=("PT Data",),
         notes=(
-            "Values of two or fewer are published as [c] and are excluded, "
-            "never imputed, so a total here is a total of what was published."
+            "The workbook holds a pivot table and the data behind it. The data "
+            "sheet is the one read: a pivot is a view of figures held "
+            "elsewhere in the file, and openpyxl cannot read one back. Values "
+            "of two or fewer are published as [c] and are excluded, never "
+            "imputed, so a total here is a total of what was published."
         ),
     ),
 )

@@ -538,3 +538,122 @@ class TestZipOfCsvs:
         path = self._archive(tmp_path, {"readme.txt": "nothing here"})
         with pytest.raises(ValueError, match="readme.txt"):
             list(transform._sheets_of(path))
+
+
+class TestReadingEveryFile:
+    """One unreadable workbook must not hide the state of the others.
+
+    The published files are only ever seen by the quarterly refresh, which
+    takes about nine minutes, so a reader that stops at the first failure
+    reports one sheet name per run. These four files are read in one pass and
+    the pass reports all of them.
+    """
+
+    SHEETS = {
+        "a-receptions.xlsx": [
+            (
+                "Table 2.A.8",
+                [
+                    ["Offence group", "Sex", "Year", "Count"],
+                    ["04: Theft offences", "Female", "2025", "120"],
+                ],
+            )
+        ],
+        "b-population.xlsx": [("PT", [["anything"]]), ("PT Data", [["anything"]])],
+    }
+
+    def _entries(self, tmp_path, *entries):
+        for entry in entries:
+            (tmp_path / entry["filename"]).write_bytes(b"")
+        return list(entries)
+
+    def _read_sheets(self, path):
+        return self.SHEETS.get(path.name, [])
+
+    def test_both_missing_sheets_are_named_in_one_error(self, tmp_path):
+        entries = self._entries(
+            tmp_path,
+            {
+                "filename": "a-receptions.xlsx",
+                "kind": KIND_OMSQ_RECEPTIONS_ANNUAL,
+                "period_kind": "calendar_year",
+                "tables": ["2.A.99"],
+            },
+            {
+                "filename": "b-population.xlsx",
+                "kind": KIND_OMSQ_PRISON_POPULATION,
+                "period_kind": "snapshot_date",
+                "tables": ["No Such Sheet"],
+            },
+        )
+        with pytest.raises(MojFormatError) as caught:
+            moj.process(entries, tmp_path, self._read_sheets)
+        message = str(caught.value)
+        assert "2 of the 2 Ministry of Justice files" in message
+        assert "a-receptions.xlsx: tables 2.A.99" in message
+        assert "b-population.xlsx: tables No Such Sheet" in message
+        assert "Its sheets are: PT, PT Data" in message
+
+    def test_one_failure_reads_as_one_failure(self, tmp_path):
+        entries = self._entries(
+            tmp_path,
+            {
+                "filename": "b-population.xlsx",
+                "kind": KIND_OMSQ_PRISON_POPULATION,
+                "period_kind": "snapshot_date",
+                "tables": ["No Such Sheet"],
+            },
+        )
+        with pytest.raises(MojFormatError, match="A Ministry of Justice file"):
+            moj.process(entries, tmp_path, self._read_sheets)
+
+    def test_a_file_that_reads_does_not_appear_in_the_error(self, tmp_path):
+        entries = self._entries(
+            tmp_path,
+            {
+                "filename": "a-receptions.xlsx",
+                "kind": KIND_OMSQ_RECEPTIONS_ANNUAL,
+                "period_kind": "calendar_year",
+                "tables": ["2.A.8"],
+            },
+            {
+                "filename": "b-population.xlsx",
+                "kind": KIND_OMSQ_PRISON_POPULATION,
+                "period_kind": "snapshot_date",
+                "tables": ["No Such Sheet"],
+            },
+        )
+        with pytest.raises(MojFormatError) as caught:
+            moj.process(entries, tmp_path, self._read_sheets)
+        message = str(caught.value)
+        assert "1 of the 2" in message or "A Ministry of Justice file" in message
+        assert "a-receptions.xlsx" not in message
+
+    def test_a_missing_file_is_collected_like_any_other_failure(self, tmp_path):
+        entries = [
+            {
+                "filename": "never-downloaded.xlsx",
+                "kind": KIND_OMSQ_RECEPTIONS_ANNUAL,
+                "period_kind": "calendar_year",
+                "tables": [],
+            },
+            {
+                "filename": "b-population.xlsx",
+                "kind": KIND_OMSQ_PRISON_POPULATION,
+                "period_kind": "snapshot_date",
+                "tables": ["No Such Sheet"],
+            },
+        ]
+        (tmp_path / "b-population.xlsx").write_bytes(b"")
+        with pytest.raises(MojFormatError) as caught:
+            moj.process(entries, tmp_path, self._read_sheets)
+        message = str(caught.value)
+        assert "never-downloaded.xlsx is named in the manifest" in message
+        assert "b-population.xlsx: tables No Such Sheet" in message
+
+    def test_the_wanted_population_sheet_is_the_data_behind_the_pivot(self):
+        """A pivot table cannot be read back from the file, its data can."""
+        source = _source(KIND_OMSQ_PRISON_POPULATION)
+        assert source.tables == ("PT Data",)
+        assert matches_table("PT Data", "PT Data")
+        assert not matches_table("PT", "PT Data")
