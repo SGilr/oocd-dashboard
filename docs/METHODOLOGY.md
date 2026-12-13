@@ -129,7 +129,9 @@ under an immediate custodial sentence, both by calendar year, and tables 2.Q.7
 and 2.Q.9 for the same two counts by quarter.
 
 The prison population data tool extract gives the population held on one day by
-establishment, sex and offence group.
+establishment, sex and offence group. The workbook holds a pivot table and the
+sheet of data behind it, and that sheet is the one read, because a pivot is a
+view of figures held elsewhere in the file and cannot be read back from it.
 
 The extract requires exactly one file to match each publication. If a landing
 page offers two candidates, or none, the run stops and prints every data file on

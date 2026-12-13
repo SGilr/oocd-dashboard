@@ -758,6 +758,66 @@ def _admission_kinds_for(sheet_name: str) -> tuple[str, ...]:
     )
 
 
+def _read_file(
+    entry: dict,
+    raw_dir: Path,
+    read_sheets,
+    tables: dict[str, list[dict]],
+    log: list[str],
+    suppression: Suppression,
+    unused_measures: dict[str, int],
+) -> dict:
+    """One file named in the manifest, read into the tables it contributes to.
+
+    Adds to the run's accumulators and returns the file's coverage record.
+    Anything it cannot read raises MojFormatError, which the caller collects
+    rather than letting it stop the pass.
+    """
+    kind = entry.get("kind", "")
+    path = raw_dir / entry["filename"]
+    if not path.exists():
+        raise MojFormatError(
+            f"{entry['filename']} is named in the manifest but is not in "
+            f"{raw_dir}. Run etl/fetch.py --only moj."
+        )
+    period_kind = entry.get("period_kind") or ""
+    wanted = tuple(entry.get("tables") or ())
+    sheets = sheets_wanted(read_sheets, path, wanted)
+
+    for sheet_name, rows in sheets:
+        where = f"{entry['filename']} [{sheet_name}]"
+        records = read_sheet(rows, period_kind, where, suppression)
+        log.append(f"{where}: {len(records)} published cells")
+
+        if kind == "moj_cjsq_outcomes_by_offence":
+            tables["moj_court_outcomes"].extend(
+                build_court_outcomes(records, unused_measures)
+            )
+        elif kind in ("moj_omsq_receptions_annual", "moj_omsq_receptions_quarterly"):
+            tables["moj_prison_admissions"].extend(
+                build_admissions(records, _admission_kinds_for(sheet_name))
+            )
+        elif kind == "moj_omsq_prison_population":
+            tables["moj_prison_population"].extend(
+                build_population(records, suppression)
+            )
+        else:
+            raise MojFormatError(
+                f"{where}: manifest kind {kind!r} is not one this reader "
+                "handles."
+            )
+
+    return {
+        "filename": entry["filename"],
+        "kind": kind,
+        "period_kind": period_kind,
+        "tables": list(wanted),
+        "sheets_read": [name for name, _ in sheets],
+        "url": entry.get("url"),
+        "sha256": entry.get("sha256"),
+    }
+
+
 def process(entries: list[dict], raw_dir: Path, read_sheets) -> tuple[dict[str, list[dict]], dict]:
     """Read every Ministry of Justice file named in the manifest.
 
@@ -777,52 +837,36 @@ def process(entries: list[dict], raw_dir: Path, read_sheets) -> tuple[dict[str, 
     read: list[dict] = []
     log: list[str] = []
 
+    problems: list[str] = []
     for entry in sorted(entries, key=lambda item: item["filename"]):
-        kind = entry.get("kind", "")
-        path = raw_dir / entry["filename"]
-        if not path.exists():
-            raise MojFormatError(
-                f"{entry['filename']} is named in the manifest but is not in "
-                f"{raw_dir}. Run etl/fetch.py --only moj."
+        try:
+            read.append(
+                _read_file(
+                    entry,
+                    raw_dir,
+                    read_sheets,
+                    tables,
+                    log,
+                    suppression,
+                    unused_measures,
+                )
             )
-        period_kind = entry.get("period_kind") or ""
-        wanted = tuple(entry.get("tables") or ())
-        sheets = sheets_wanted(read_sheets, path, wanted)
+        except MojFormatError as error:
+            problems.append(str(error))
 
-        for sheet_name, rows in sheets:
-            where = f"{entry['filename']} [{sheet_name}]"
-            records = read_sheet(rows, period_kind, where, suppression)
-            log.append(f"{where}: {len(records)} published cells")
-
-            if kind == "moj_cjsq_outcomes_by_offence":
-                tables["moj_court_outcomes"].extend(
-                    build_court_outcomes(records, unused_measures)
-                )
-            elif kind in ("moj_omsq_receptions_annual", "moj_omsq_receptions_quarterly"):
-                tables["moj_prison_admissions"].extend(
-                    build_admissions(records, _admission_kinds_for(sheet_name))
-                )
-            elif kind == "moj_omsq_prison_population":
-                tables["moj_prison_population"].extend(
-                    build_population(records, suppression)
-                )
-            else:
-                raise MojFormatError(
-                    f"{where}: manifest kind {kind!r} is not one this reader "
-                    "handles."
-                )
-
-        read.append(
-            {
-                "filename": entry["filename"],
-                "kind": kind,
-                "period_kind": period_kind,
-                "tables": list(wanted),
-                "sheets_read": [name for name, _ in sheets],
-                "url": entry.get("url"),
-                "sha256": entry.get("sha256"),
-            }
+    if problems:
+        # Every file that failed, not the first of them. A quarterly refresh
+        # is the only run that sees the published files, and the files are
+        # read in one pass, so stopping at the first means one workbook hides
+        # what the other three would have said and costs a whole run to learn
+        # it.
+        heading = (
+            f"{len(problems)} of the {len(entries)} Ministry of Justice files "
+            "could not be read:"
+            if len(problems) > 1
+            else "A Ministry of Justice file could not be read:"
         )
+        raise MojFormatError(heading + "\n\n" + "\n\n".join(problems))
 
     coverage = {
         "files": read,
