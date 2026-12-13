@@ -157,6 +157,7 @@ git clone ${REPO}.git`}</code></pre>
       <p>No source files are recorded in the manifest for this build.</p>
     ) : (
       <DataTable
+        wrapText
         caption={`${sourceFiles.length} source files recorded in the manifest`}
         columns={[
           { key: "filename", label: "File" },

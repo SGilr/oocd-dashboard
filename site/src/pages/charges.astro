@@ -2026,11 +2026,11 @@ const quarterComparison = {
       { key: "latestCharge", label: `Charges ${latestYear}`, numeric: true },
       {
         key: "nationalShare",
-        label: `Share of national charges ${latestYear}`,
+        label: `Share of national charges, ${latestYear}`,
         numeric: true,
       },
       { key: "chargeChange", label: "Change in charges", numeric: true },
-      { key: "chargePct", label: "Change in charges, per cent", numeric: true },
+      { key: "chargePct", label: "Change, per cent", numeric: true },
       { key: "oocdChange", label: "Change in out of court", numeric: true },
     ]}
     rows={forceTableRows.map((row) => ({
@@ -2066,6 +2066,7 @@ const quarterComparison = {
 
   <DataTable
     wide
+    wrapText
     caption={`Change in charges and in out of court outcomes by force, ${BASELINE} to ${latestYear}`}
     columns={[
       { key: "force", label: "Force" },
@@ -2073,7 +2074,7 @@ const quarterComparison = {
       { key: "latestCharge", label: `Charges ${latestYear}`, numeric: true },
       {
         key: "nationalShare",
-        label: `Share of national charges ${latestYear}`,
+        label: `Share of national charges, ${latestYear}`,
         numeric: true,
       },
       { key: "chargeChange", label: "Change in charges", numeric: true },
