@@ -257,6 +257,16 @@ count value, an unmatched force name, or a missing essential outcome type. That
 is deliberate. Every silent drop found during the build produced a wrong answer
 that looked right. If you are tempted to add a `try: except: pass`, do not.
 
+**The Ministry files are read a row at a time.** The prison population data
+tool is published cell by cell for every establishment and age band, which is
+more rows than a build runner can hold: the refresh of 13 December spent 53
+minutes in the transform and then lost its runner. Nothing now holds a sheet,
+and cells that differ only in a dimension no series reads are added together as
+the sheet is read. `SUMMED_OUT_DIMENSIONS` in `etl/moj.py` names those
+dimensions, and reading one of them by value in a series would get a stand in
+rather than the name of a prison. The three derived tables are unchanged by
+this: byte for byte identical on the fixtures before and after.
+
 **Annotations are data.** Adding a caveat is a change to `etl/annotations.yml`
 alone. It appears as a numbered footnote on the charts it affects and in full
 on the methodology page. Only notes marked `chart_marker: true` get a marker,

@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import re
 import sys
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -131,6 +132,30 @@ DIMENSION_BY_HEADER = {
     for dimension, spellings in DIMENSION_SYNONYMS.items()
     for spelling in spellings
 }
+
+#: Dimensions no series reads the value of.
+#:
+#: The three series below sum establishment and age group out: the panels
+#: report prisoners held by offence set and sex, not by prison or by age. The
+#: columns still have to be read, because a published table carries both the
+#: parts and the total and dropping the total is the only thing standing
+#: between the site and a doubled figure, but once that is known the value
+#: itself is not needed. So the reader keeps whether each cell was a published
+#: total for these, and adds the cells behind it together as it reads.
+#:
+#: That is what makes the prison population data tool readable at all. It is
+#: published for every establishment and every age band, which is more cells
+#: than a runner can hold as records, and it cost one quarterly refresh its
+#: runner before this. Move a dimension out of this set and the reader starts
+#: holding its cells apart again; read one of these by value in a series below
+#: and the value will be one of the two words under this comment rather than
+#: the name of a prison.
+SUMMED_OUT_DIMENSIONS = frozenset({"age_group", "establishment"})
+
+#: What a summed out dimension's value becomes. Only is_total() is ever asked
+#: of either, and each answers the way the cells behind it did.
+PUBLISHED_TOTAL = "Total"
+PART_OF_A_TOTAL = "A part"
 
 #: Measure names as the published files write them, mapped to our own.
 MEASURE_SYNONYMS: dict[str, str] = {
@@ -351,12 +376,30 @@ def short_sentence_band(value: object) -> bool:
 
 @dataclass
 class Record:
-    """One published cell, with every dimension that described it."""
+    """The published cells that share one period and one set of dimensions.
+
+    Usually one cell. A published table carries columns this reader does not
+    keep, such as the age band on a prison table, and every cell that differs
+    only in those is added together as the sheet is read rather than held as a
+    record of its own and added later. The three series below sum those
+    dimensions out in any case, so the figures are the same either way, and
+    the memory a sheet costs follows the number of combinations the site uses
+    rather than the number of cells the Ministry published. The prison
+    population data tool is published cell by cell for every establishment and
+    age band, and reading it a record at a time cost a quarterly refresh its
+    runner.
+
+    `cells` and `suppressed` carry what the count of records used to say: how
+    many published cells are behind this figure, and how many of them were
+    [c].
+    """
 
     period: str
     period_label: str
     dimensions: dict[str, str]
     value: int | None
+    cells: int = 1
+    suppressed: int = 0
 
 
 def classify_headers(
@@ -410,38 +453,79 @@ def classify_headers(
 def read_sheet(
     rows, period_kind: str, where: str, suppression: Suppression
 ) -> list[Record]:
-    """Every cell of one sheet as a Record, in either published shape.
+    """One sheet as records, in either published shape.
 
     The Ministry publishes both shapes. The Criminal Justice CSVs are long: one
     row per combination, with a count column. The prison tables are matrices:
     dimensions down the left, periods across the top. Which one a sheet is
     follows from whether it has a count column, not from which file it came
     from, so an edition that changes shape is read rather than mis-read.
+
+    The sheet is read a row at a time and cells that share a period and every
+    dimension this reader keeps are added together as they are read, so a
+    table published for every establishment and age band costs what the series
+    uses rather than what the Ministry published. See Record.
     """
-    materialised = [list(row) for row in rows]
-    header_index: int | None = None
-    for index, row in enumerate(materialised):
-        if any(DIMENSION_BY_HEADER.get(key(cell)) for cell in row):
-            header_index = index
+    iterator = iter(rows)
+    opening: list[list[object]] = []
+    headers: list[object] | None = None
+    for row in iterator:
+        cells = list(row)
+        if len(opening) < 4:
+            opening.append(cells)
+        if any(DIMENSION_BY_HEADER.get(key(cell)) for cell in cells):
+            headers = cells
             break
-    if header_index is None:
+
+    if headers is None:
         raise MojFormatError(
             f"{where}: no row carries a column heading this reader knows. The "
             f"first rows were: "
-            + "; ".join(
-                repr([text_of(cell) for cell in row][:6]) for row in materialised[:4]
-            )
+            + "; ".join(repr([text_of(cell) for cell in row][:6]) for row in opening)
         )
 
-    headers = materialised[header_index]
     dimensions, periods, count_index = classify_headers(headers, period_kind, where)
+    order = [dimensions[index] for index in sorted(dimensions)]
+    summed_out = [name for name in order if name in SUMMED_OUT_DIMENSIONS]
 
-    records: list[Record] = []
-    for row_number, row in enumerate(materialised[header_index + 1 :], start=1):
+    # Keyed by period and by the dimensions in header order, which is the same
+    # order for every row of the sheet, so the key costs a tuple rather than a
+    # sort.
+    folded: dict[tuple, Record] = {}
+
+    def add(period: str, label: str, values: dict[str, str], value: int | None) -> None:
+        bucket = (period, tuple(values[name] for name in order))
+        record = folded.get(bucket)
+        if record is None:
+            folded[bucket] = Record(
+                period=period,
+                period_label=label,
+                dimensions=values,
+                value=value,
+                cells=1,
+                suppressed=1 if value is None else 0,
+            )
+            return
+        record.cells += 1
+        if value is None:
+            record.suppressed += 1
+        elif record.value is None:
+            record.value = value
+        else:
+            record.value += value
+
+    for row_number, row in enumerate(iterator, start=1):
         cells = list(row) + [None] * (len(headers) - len(row))
         values = {name: text_of(cells[index]).strip() for index, name in dimensions.items()}
         if not any(values.values()):
             continue
+
+        # After the emptiness test, which is about the published row, and
+        # before the key is built, which is what does the adding together.
+        for name in summed_out:
+            values[name] = (
+                PUBLISHED_TOTAL if is_total(values[name]) else PART_OF_A_TOTAL
+            )
 
         if count_index is not None:
             parsed = parse_period(values.get("period", ""), period_kind)
@@ -451,69 +535,69 @@ def read_sheet(
                     f"period column held {values.get('period', '')!r}."
                 )
             period, label = parsed
-            records.append(
-                Record(
-                    period=period,
-                    period_label=label,
-                    dimensions=values,
-                    value=read_count(
-                        cells[count_index], f"{where} row {row_number}", suppression
-                    ),
-                )
+            add(
+                period,
+                label,
+                values,
+                read_count(
+                    cells[count_index], f"{where} row {row_number}", suppression
+                ),
             )
             continue
 
         for index, (period, label) in periods.items():
-            records.append(
-                Record(
-                    period=period,
-                    period_label=label,
-                    dimensions=values,
-                    value=read_count(
-                        cells[index], f"{where} row {row_number} {label}", suppression
-                    ),
-                )
+            add(
+                period,
+                label,
+                values,
+                read_count(
+                    cells[index], f"{where} row {row_number} {label}", suppression
+                ),
             )
 
-    if not records:
+    if not folded:
         raise MojFormatError(f"{where}: the sheet carried headings but no data rows.")
-    return records
+    return list(folded.values())
 
 
 def sheets_wanted(
     read_sheets, path: Path, tables: tuple[str, ...]
-) -> list[tuple[str, list[list[object]]]]:
+) -> Iterator[tuple[str, Iterator[list[object]]]]:
     """The sheets of a workbook that hold the tables we asked for.
 
     A file with no table list is read whole, which is the CSV case. A file with
     a table list must yield every table named: a missing one stops the build
     and lists the sheets that were there, because a renamed sheet is how a
     panel silently loses a series.
+
+    Each sheet is handed on as it is reached and its rows are left as they
+    came, so a sheet is read a row at a time by whoever asked for it rather
+    than held whole here first. The prison population data tool has more rows
+    than a build runner can hold, and holding them was the reason a quarterly
+    refresh lost its runner. The check for a missing table therefore comes at
+    the end, once every sheet has been offered.
     """
-    found: list[tuple[str, list[list[object]]]] = []
     seen: list[str] = []
+    matched: set[str] = set()
+
     for name, rows in read_sheets(path):
         seen.append(str(name))
         if not tables:
-            found.append((str(name), [list(row) for row in rows]))
+            yield str(name), rows
             continue
-        if any(matches_table(name, wanted) for wanted in tables):
-            found.append((str(name), [list(row) for row in rows]))
+        hits = [wanted for wanted in tables if matches_table(name, wanted)]
+        if hits:
+            matched.update(hits)
+            yield str(name), rows
 
-    if tables:
-        missing = [
-            wanted
-            for wanted in tables
-            if not any(matches_table(name, wanted) for name, _ in found)
-        ]
-        if missing:
-            raise MojFormatError(
-                f"{path.name}: tables {', '.join(missing)} are not in the file. "
-                f"Its sheets are: {', '.join(seen)}. Table numbering changes "
-                "between editions, so check the bulletin and update `tables` in "
-                "etl/moj_sources.py."
-            )
-    return found
+    missing = [wanted for wanted in tables if wanted not in matched]
+    if missing:
+        raise MojFormatError(
+            f"{path.name}: tables {', '.join(missing)} are not in the file. "
+            f"Its sheets are: {', '.join(seen)}. Table numbering changes "
+            "between editions, so check the bulletin and update `tables` in "
+            "etl/moj_sources.py."
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -591,7 +675,7 @@ def build_court_outcomes(records: list[Record], unused_measures: dict[str, int])
         if measure_name is None:
             label = record.dimensions.get("measure", "")
             if label:
-                unused_measures[label] = unused_measures.get(label, 0) + 1
+                unused_measures[label] = unused_measures.get(label, 0) + record.cells
             continue
 
         sets = offence_sets(
@@ -710,8 +794,8 @@ def build_population(records: list[Record], suppression: Suppression) -> list[di
             for sex_key in {sex, SEX_ALL}:
                 bucket = (record.period, record.period_label, offence_set, sex_key)
                 buckets.setdefault(bucket, []).append(record.value)
-                if record.value is None:
-                    dropped[bucket] = dropped.get(bucket, 0) + 1
+                if record.suppressed:
+                    dropped[bucket] = dropped.get(bucket, 0) + record.suppressed
 
     _ = suppression
     return [
@@ -782,12 +866,14 @@ def _read_file(
         )
     period_kind = entry.get("period_kind") or ""
     wanted = tuple(entry.get("tables") or ())
-    sheets = sheets_wanted(read_sheets, path, wanted)
+    sheets_read: list[str] = []
 
-    for sheet_name, rows in sheets:
+    for sheet_name, rows in sheets_wanted(read_sheets, path, wanted):
+        sheets_read.append(sheet_name)
         where = f"{entry['filename']} [{sheet_name}]"
         records = read_sheet(rows, period_kind, where, suppression)
-        log.append(f"{where}: {len(records)} published cells")
+        cells = sum(record.cells for record in records)
+        log.append(f"{where}: {cells} published cells in {len(records)} combinations")
 
         if kind == "moj_cjsq_outcomes_by_offence":
             tables["moj_court_outcomes"].extend(
@@ -812,7 +898,7 @@ def _read_file(
         "kind": kind,
         "period_kind": period_kind,
         "tables": list(wanted),
-        "sheets_read": [name for name, _ in sheets],
+        "sheets_read": sheets_read,
         "url": entry.get("url"),
         "sha256": entry.get("sha256"),
     }
