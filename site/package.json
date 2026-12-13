@@ -4,6 +4,7 @@
   "scripts": {
     "prebuild": "node scripts/check-theme-tokens.mjs && node scripts/check-series-palette.mjs && node scripts/stage-data.mjs",
     "build": "astro build",
+    "postbuild": "node scripts/check-inline-scripts.mjs",
     "dev": "node scripts/stage-data.mjs && astro dev",
     "preview": "astro preview",
     "check": "astro check",

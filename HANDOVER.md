@@ -279,6 +279,17 @@ who chose dark deliberately, and both scopes were valid CSS on their own.
 themes and exits non zero on any violation. It was clean at handover. WCAG 2.1
 AA is a requirement of this dashboard, not an aspiration.
 
+**Scripts match the policy that is served.** `site/scripts/check-inline-scripts.mjs`
+runs after every build and fails if a built page carries a script the Content
+Security Policy in `site/public/_headers` would block. No local check sends
+that policy, so a blocked script passes every test and fails only in a reader's
+browser: the force selector on `/charges` was dead on the live site for a day
+because Astro inlined its two small scripts and `script-src 'self'` allows no
+inline script. `astro.config.mjs` sets `vite.build.assetsInlineLimit` to zero so
+every script is written to a file; this check is what says so if that changes.
+`npm run a11y` cannot catch it, because injecting axe into the page needs the
+policy bypassed.
+
 ## The quarterly refresh
 
 `.github/workflows/etl-refresh.yml` runs at 07:15 on the 5th of February, May,
