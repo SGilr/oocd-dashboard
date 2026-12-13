@@ -21,6 +21,8 @@ from __future__ import annotations
 import argparse
 import csv
 import hashlib
+import io
+import zipfile
 import random
 import sys
 from datetime import datetime, timezone
@@ -263,6 +265,25 @@ def write_csv(path: Path, headers: list[str], rows: list[list[object]]) -> None:
         writer = csv.writer(handle)
         writer.writerow(headers)
         writer.writerows(rows)
+
+
+def write_csv_zip(
+    path: Path, member: str, headers: list[str], rows: list[list[object]]
+) -> None:
+    """One CSV inside an archive, the shape the real file is published in.
+
+    The Criminal Justice Statistics data behind the interactive tools is a zip
+    of CSVs. A fixture written as a bare CSV would leave the archive reading
+    untested, and the fixture build is the only thing that exercises the reader
+    before a quarterly refresh does.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    buffer = io.StringIO()
+    writer = csv.writer(buffer)
+    writer.writerow(headers)
+    writer.writerows(rows)
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr(member, buffer.getvalue())
 
 
 def sha256_of(path: Path) -> str:
@@ -549,8 +570,13 @@ def main() -> int:
     # recent one.
     latest_court_year = last + 1
     court_years = list(range(latest_court_year - 11, latest_court_year + 1))
-    court_path = PATHS.raw / "fixture-moj-cjsq-outcomes-by-offence.csv"
-    write_csv(court_path, MOJ_COURT_HEADERS, generate_moj_court(rng, court_years))
+    court_path = PATHS.raw / "fixture-moj-cjsq-outcomes-by-offence.zip"
+    write_csv_zip(
+        court_path,
+        "fixture-outcomes-by-offence.csv",
+        MOJ_COURT_HEADERS,
+        generate_moj_court(rng, court_years),
+    )
     entries.append(
         _moj_fixture_entry(
             court_path,

@@ -33,7 +33,9 @@ from moj import (  # noqa: E402
 )
 from moj_sources import (  # noqa: E402
     KIND_CJSQ_OUTCOMES_BY_OFFENCE,
+    KIND_OMSQ_PRISON_POPULATION,
     KIND_OMSQ_RECEPTIONS_ANNUAL,
+    KIND_OMSQ_RECEPTIONS_QUARTERLY,
     MATCHED,
     MOJ_SOURCES,
     discover,
@@ -388,3 +390,151 @@ class TestDiscovery:
         assert len(candidates) == 1
         assert candidates[0].verdict != MATCHED
         assert discover(html, source) == []
+
+
+# The files each publication page carried on 13 December 2026, as the refresh
+# run reported them. Most of these links have no text of their own, so the
+# filename is all a matcher has to go on, and a descriptor written for prose
+# matches nothing. Keeping the real names here means a change to a descriptor
+# is checked against what is published rather than against an invented page.
+CJSQ_PAGE = (
+    "offence-group-classification-june-2026.ods",
+    "overview-tables-June-2026.ods",
+    "out-of-court-resolutions-data-tool-june-2026.xlsx",
+    "outcomes-by-offence-data-tool-June-2026.xlsx",
+    "magistrates-data-tool-June-2026.xlsx",
+    "crown-court-data-tool-June-2026.xlsx",
+    "remands-data-tool-June-2026.xlsx",
+    "all-offence-data-tool-June-2026.xlsx",
+    "out-of-court-resolutions.zip",
+    "outcomes-by-offence-csvs.zip",
+    "magistrates_court_csvs.zip",
+    "crown_court_csvs.zip",
+    "remands_csvs.zip",
+    "all_offence_june_2026.zip",
+    "Outcomes-by-Offence-data-tool-2010-2016.xlsx",
+    "Magistrates-court-tool-2010-2016.xlsx",
+    "Crown-court-tool-2010-2016.xlsx",
+    "Remands-data-tool-2012-2016.xlsx",
+    "All-offences-tool-2010-2016.xlsx",
+    "Outcomes_by_Offence_2010_2016.zip",
+    "Magistrates_court_2010_2016.zip",
+    "Crown_Court_2010_2016.zip",
+    "Remands_2012_2016.zip",
+    "all_offence_2010_2016.zip",
+)
+
+OMSQ_OCT_TO_DEC_2025_PAGE = (
+    "prison-population-31-Mar-2026.ods",
+    "Prison_Population_data_tool_2026-03-31.xlsx",
+    "prison-receptions-Oct-to-Dec-2025.ods",
+    "prison-releases-Oct-to-Dec-2025.ods",
+    "prison-adjudications-Oct-to-Dec-2025.ods",
+    "prison-recalls-Oct-to-Dec-2025.ods",
+    "probation-Oct-to-Dec-2025.ods",
+    "prison-receptions-2025.ods",
+    "prison-releases-2025.ods",
+    "prison-adjudications-2025.ods",
+    "prison-recalls-2025.ods",
+    "probation-2025.ods",
+    "CSV.zip",
+)
+
+OMSQ_APR_TO_JUN_2026_PAGE = (
+    "prison-population-30-Sept-2026.ods",
+    "Prison_Population_data_tool_2026-09-30.xlsx",
+    "prison-receptions-Apr-to-June-2026.ods",
+    "prison-releases-Apr-to-June-2026.ods",
+    "prison-adjudications-Apr-to-June-2026.ods",
+    "licence-recalls-Apr-to-Jun-2026.ods",
+    "probation-Apr-to-Jun-2026.ods",
+    "CSV.zip",
+)
+
+
+def _page(filenames):
+    """A page of attachment links carrying no text, as gov.uk serves them."""
+    return "".join(
+        f'<a href="https://assets.publishing.service.gov.uk/media/abc/{name}"></a>'
+        for name in filenames
+    )
+
+
+class TestPublishedPages:
+    """Each descriptor takes exactly one file from the page it names."""
+
+    def test_the_cjsq_csv_archive_is_taken(self):
+        found = discover(_page(CJSQ_PAGE), _source(KIND_CJSQ_OUTCOMES_BY_OFFENCE))
+        assert [asset.filename for asset in found] == ["outcomes-by-offence-csvs.zip"]
+
+    def test_the_annual_receptions_file_is_taken_not_the_quarter(self):
+        """Both are called prison receptions and both carry 2025."""
+        found = discover(
+            _page(OMSQ_OCT_TO_DEC_2025_PAGE), _source(KIND_OMSQ_RECEPTIONS_ANNUAL)
+        )
+        assert [asset.filename for asset in found] == ["prison-receptions-2025.ods"]
+
+    def test_the_quarterly_receptions_file_is_taken(self):
+        found = discover(
+            _page(OMSQ_APR_TO_JUN_2026_PAGE), _source(KIND_OMSQ_RECEPTIONS_QUARTERLY)
+        )
+        assert [asset.filename for asset in found] == [
+            "prison-receptions-Apr-to-June-2026.ods"
+        ]
+
+    def test_the_population_data_tool_is_taken_not_the_published_tables(self):
+        """The panels need the establishment by sex by offence group sheet."""
+        found = discover(
+            _page(OMSQ_APR_TO_JUN_2026_PAGE), _source(KIND_OMSQ_PRISON_POPULATION)
+        )
+        assert [asset.filename for asset in found] == [
+            "Prison_Population_data_tool_2026-09-30.xlsx"
+        ]
+
+    def test_a_pattern_spelled_for_prose_would_match_no_filename(self):
+        """Why this failed twice: the separator is a hyphen, not a space."""
+        import re as _re
+
+        prose = _re.compile(r"outcomes\s+by\s+offence", _re.IGNORECASE)
+        assert prose.search("outcomes-by-offence-csvs.zip") is None
+        found = discover(_page(CJSQ_PAGE), _source(KIND_CJSQ_OUTCOMES_BY_OFFENCE))
+        assert len(found) == 1
+
+
+class TestZipOfCsvs:
+    """The Criminal Justice Statistics data arrives as a zip of CSVs."""
+
+    @staticmethod
+    def _archive(tmp_path, members):
+        import zipfile
+
+        path = tmp_path / "outcomes-by-offence-csvs.zip"
+        with zipfile.ZipFile(path, "w") as archive:
+            for name, text in members.items():
+                archive.writestr(name, text)
+        return path
+
+    def test_a_member_reads_as_a_sheet_named_after_it(self, tmp_path):
+        import transform
+
+        path = self._archive(
+            tmp_path, {"outcomes_by_offence.csv": "Offence,Count\n04: Theft offences,10\n"}
+        )
+        sheets = [(name, list(rows)) for name, rows in transform._sheets_of(path)]
+        assert sheets == [
+            ("outcomes_by_offence", [["Offence", "Count"], ["04: Theft offences", "10"]])
+        ]
+
+    def test_several_members_are_all_offered(self, tmp_path):
+        """So the sheet is chosen where sheets are chosen, and fails there."""
+        import transform
+
+        path = self._archive(tmp_path, {"a.csv": "x\n1\n", "b.csv": "y\n2\n"})
+        assert [name for name, _ in transform._sheets_of(path)] == ["a", "b"]
+
+    def test_an_archive_with_no_csv_says_what_was_in_it(self, tmp_path):
+        import transform
+
+        path = self._archive(tmp_path, {"readme.txt": "nothing here"})
+        with pytest.raises(ValueError, match="readme.txt"):
+            list(transform._sheets_of(path))

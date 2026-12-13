@@ -116,9 +116,12 @@ Four files, each recorded in `data/manifest.json` with its resolved URL,
 retrieval timestamp, size and SHA256 checksum, exactly as the Home Office files
 are.
 
-The outcomes by offence data tool extract from Criminal Justice Statistics
-Quarterly gives defendants proceeded against, convicted, sentenced and sentenced
-to immediate custody, by offence and by custodial sentence length band.
+The outcomes by offence extract from Criminal Justice Statistics Quarterly
+gives defendants proceeded against, convicted, sentenced and sentenced to
+immediate custody, by offence and by custodial sentence length band. It is
+published as a zip of CSV files, the data behind the interactive tool rather
+than the tool itself, because the tool holds its figures in a Power Pivot model
+that cannot be read back from the file we keep.
 
 Two tables from Offender management statistics quarterly give first receptions
 into prison: table 2.A.8 for remand receptions and table 2.A.12 for receptions
@@ -129,8 +132,12 @@ The prison population data tool extract gives the population held on one day by
 establishment, sex and offence group.
 
 The extract requires exactly one file to match each publication. If a landing
-page offers two candidates, or none, the run stops and prints every data file
-title on the page, rather than guessing which one was meant.
+page offers two candidates, or none, the run stops and prints every data file on
+the page with the test it failed, rather than guessing which one was meant.
+Files are matched on their names, because most of these links carry no text of
+their own: what a descriptor has to go on is `outcomes-by-offence-csvs.zip` or
+`Prison_Population_data_tool_2026-09-30.xlsx`. Asset URLs are never written
+down, because they change at every release.
 
 ### Definitions
 
