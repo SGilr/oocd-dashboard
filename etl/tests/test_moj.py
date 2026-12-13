@@ -315,7 +315,9 @@ class TestTableNames:
             yield "Table 2_A_8", [["b"]]
 
         with pytest.raises(MojFormatError) as caught:
-            sheets_wanted(read_sheets, Path("omsq.ods"), ("2.A.8", "2.A.12"))
+            # Consumed, because the sheets are handed on as they are reached
+            # and the check for a missing one comes after the last of them.
+            list(sheets_wanted(read_sheets, Path("omsq.ods"), ("2.A.8", "2.A.12")))
         assert "2.A.12" in str(caught.value)
         assert "Contents" in str(caught.value)
 
@@ -323,7 +325,7 @@ class TestTableNames:
         def read_sheets(_path):
             yield "anything", [["a"]]
 
-        assert len(sheets_wanted(read_sheets, Path("cjsq.csv"), ())) == 1
+        assert len(list(sheets_wanted(read_sheets, Path("cjsq.csv"), ()))) == 1
 
 
 class TestDiscovery:
@@ -657,3 +659,96 @@ class TestReadingEveryFile:
         assert source.tables == ("PT Data",)
         assert matches_table("PT Data", "PT Data")
         assert not matches_table("PT", "PT Data")
+
+
+class TestSummingOutAsItReads:
+    """Cells that differ only in a dimension no series reads are added up.
+
+    The prison population data tool is published for every establishment and
+    every age band. Held one record per cell it is more than a build runner
+    can carry, which is how a quarterly refresh came to lose its runner after
+    53 minutes. The reader adds those cells together as it reads them, and
+    these tests say that doing so moves no figure.
+    """
+
+    ESTABLISHMENTS = [f"HMP Example {index}" for index in range(8)]
+    AGES = ["15-17", "18-20", "21-24", "25-29"]
+    OFFENCES = ["05: Theft offences", "01: Violence against the person"]
+    SEXES = ["Female", "Male"]
+    PERIODS = ["30 June 2025", "30 June 2026"]
+
+    def _matrix(self, suppress=()):
+        """A population shaped sheet: dimensions down, periods across."""
+        rows = [["Establishment", "Sex", "Age group", "Offence group", *self.PERIODS]]
+        counter = 0
+        for establishment in self.ESTABLISHMENTS:
+            for sex in self.SEXES:
+                for age in self.AGES:
+                    for offence in self.OFFENCES:
+                        counter += 1
+                        cells = []
+                        for index in range(len(self.PERIODS)):
+                            cells.append("[c]" if counter in suppress else str(counter + index))
+                        rows.append([establishment, sex, age, offence, *cells])
+        return rows
+
+    @staticmethod
+    def _read(rows):
+        return read_sheet(iter(rows), "snapshot_date", "a sheet", Suppression())
+
+    def test_a_sheet_is_held_as_combinations_rather_than_cells(self):
+        rows = self._matrix()
+        cells = (len(rows) - 1) * len(self.PERIODS)
+        records = self._read(rows)
+        assert cells == 256
+        # Sex and offence group are read by the series and stay apart; the
+        # eight establishments and four age bands do not, and fold into one.
+        assert len(records) == len(self.SEXES) * len(self.OFFENCES) * len(self.PERIODS)
+        assert sum(record.cells for record in records) == cells
+
+    def test_the_built_rows_are_the_same_either_way(self, monkeypatch):
+        rows = self._matrix()
+        records = self._read(rows)
+        folded = moj.build_population(records, Suppression())
+        monkeypatch.setattr(moj, "SUMMED_OUT_DIMENSIONS", frozenset())
+        held_apart = self._read(rows)
+        # The comparison is worth nothing unless the second read really does
+        # hold every cell as its own record.
+        assert len(held_apart) == sum(record.cells for record in records)
+        assert moj.build_population(held_apart, Suppression()) == folded
+        assert any(row["value"] for row in folded)
+
+    def test_suppressed_cells_are_counted_the_same_either_way(self, monkeypatch):
+        rows = self._matrix(suppress={1, 2, 3, 17})
+        folded = moj.build_population(self._read(rows), Suppression())
+        monkeypatch.setattr(moj, "SUMMED_OUT_DIMENSIONS", frozenset())
+        unfolded = moj.build_population(self._read(rows), Suppression())
+        assert folded == unfolded
+        assert sum(row["suppressed_cells"] for row in folded) > 0
+
+    def test_a_published_total_row_still_goes(self):
+        """The whole reason these columns are read at all."""
+        rows = self._matrix()
+        parts = moj.build_population(self._read(rows), Suppression())
+        with_total = self._matrix()
+        for sex in self.SEXES:
+            for offence in self.OFFENCES:
+                with_total.append(
+                    ["All establishments", sex, "All ages", offence, "99999", "99999"]
+                )
+        assert moj.build_population(self._read(with_total), Suppression()) == parts
+
+    def test_a_long_sheet_folds_the_same_way(self, monkeypatch):
+        """The Criminal Justice extract is long rather than a matrix."""
+        rows = [["Year", "Sex", "Age group", "Offence", "Measure", "Count"]]
+        for age in self.AGES:
+            for sex in self.SEXES:
+                rows.append([
+                    "Year ending June 2026", sex, age, "Shoplifting", "Convicted", "10",
+                ])
+        records = self._read(rows)
+        assert len(records) == len(self.SEXES)
+        assert sum(record.cells for record in records) == len(self.AGES) * len(self.SEXES)
+        folded = build_court_outcomes(records, {})
+        monkeypatch.setattr(moj, "SUMMED_OUT_DIMENSIONS", frozenset())
+        assert build_court_outcomes(self._read(rows), {}) == folded

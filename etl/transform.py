@@ -619,6 +619,11 @@ def _csv_sheets_of_zip(path: Path) -> Iterator[tuple[str, Iterator[list[object]]
     a sheet means the reader above it does not have to know the difference, and
     an archive that starts carrying more than one table fails where a sheet is
     chosen, naming the members, rather than quietly reading the first.
+
+    The rows of a member are handed on as they are read, so a member larger
+    than memory is read a row at a time. Each member's stream stays open only
+    while its rows are being taken, which is the whole of the time its reader
+    is being used, so a caller that keeps one to read later gets nothing.
     """
     import zipfile
 
@@ -635,7 +640,7 @@ def _csv_sheets_of_zip(path: Path) -> Iterator[tuple[str, Iterator[list[object]]
         for name in members:
             with archive.open(name) as handle:
                 text = io.TextIOWrapper(handle, encoding="utf-8-sig", newline="")
-                yield Path(name).stem, [row for row in csv.reader(text)]
+                yield Path(name).stem, csv.reader(text)
 
 
 def _rows_of_sheet(sheet) -> Iterator[list[object]]:
