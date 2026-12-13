@@ -722,6 +722,24 @@ tbody tr:last-child th {
   border-bottom: 0;
 }
 
+/* The totals row. Heavier rule above it and nothing below, so it reads as the
+   sum of the column rather than as the last observation in it, and it keeps
+   the sticky behaviour of the header at the other end of a long table. */
+tfoot th,
+tfoot td {
+  position: sticky;
+  bottom: 0;
+  background: var(--surface-2);
+  color: var(--ink-1);
+  font-weight: 600;
+  border-top: 2px solid var(--rule-strong);
+  border-bottom: 0;
+}
+
+tfoot tr:hover td {
+  background: var(--surface-2);
+}
+
 .rank {
   color: var(--ink-3);
   width: 1%;
