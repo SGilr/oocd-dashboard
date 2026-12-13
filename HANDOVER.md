@@ -267,6 +267,24 @@ dimensions, and reading one of them by value in a series would get a stand in
 rather than the name of a prison. The three derived tables are unchanged by
 this: byte for byte identical on the fixtures before and after.
 
+**A published file has three shapes, and the archive has three tables.** A
+long sheet carries one row per combination and a count column; a matrix carries
+dimensions down the left and periods across the top; a sheet of measure columns
+carries a column for each count, headed with what it counts, which is how the
+outcomes archive publishes. Which shape a sheet is follows from its headings
+rather than from which file it came from. That archive holds three tables and
+only the first is read, because all three count the same defendants. Every run
+now logs what the other two are made of, headings and a few values under each,
+so the next question is answered by the run rather than by the one after it.
+
+**One view of a stacked sheet.** The prison population data tool publishes the
+long sheet behind its pivot, and that sheet holds every view the pivot offers
+one after another, with a column naming the view and one breakdown column whose
+meaning follows from it. `views` in `etl/moj_sources.py` says which view to
+read. Reading two of them would count the prison twice, so a sheet with a view
+column and no view declared stops the build, and a view that matches nothing
+fails with every view the sheet holds.
+
 **Annotations are data.** Adding a caveat is a change to `etl/annotations.yml`
 alone. It appears as a numbered footnote on the charts it affects and in full
 on the methodology page. Only notes marked `chart_marker: true` get a marker,

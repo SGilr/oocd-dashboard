@@ -856,6 +856,17 @@ const heldAgainstAdmissions = (() => {
   }
   const admissionGrowth = ((admissionsAfter - admissionsBefore) / admissionsBefore) * 100;
   const heldGrowth = ((heldAfter - heldBefore) / heldBefore) * 100;
+  // The last sentence is written only where both figures are published. The
+  // outcomes archive holds the counts and the sentence lengths in separate
+  // tables, and a missing length is not a length of nought: "0 were of twelve
+  // months or less" would be a claim about sentencing that no file supports.
+  const custody = courtOutcome(latestCourt, "theft", "immediate_custody");
+  const short = courtOutcome(latestCourt, "theft", "custody_12_months_or_less");
+  const lengths =
+    custody === null || short === null
+      ? ""
+      : ` Of the ${n(custody)} immediate custodial sentences for theft in ` +
+        `${courtLabel(latestCourt)}, ${n(short)} were of twelve months or less.`;
   return (
     `Admissions under an immediate custodial sentence for theft moved from ` +
     `${n(admissionsBefore)} in ${sentenced.earlierLabel} to ${n(admissionsAfter)} in ` +
@@ -863,10 +874,7 @@ const heldAgainstAdmissions = (() => {
     `moved from ${n(heldBefore)} in ${held.earlierLabel} to ${n(heldAfter)} in ` +
     `${held.laterLabel}, ${riseOrFall(heldGrowth)}. A place is occupied for as long ` +
     `as the sentence is served, so a year's admissions fill fewer places the shorter the ` +
-    `sentences are. Of the ${n(courtOutcome(latestCourt, "theft", "immediate_custody") ?? 0)} ` +
-    `immediate custodial sentences for theft in ${courtLabel(latestCourt)}, ` +
-    `${n(courtOutcome(latestCourt, "theft", "custody_12_months_or_less") ?? 0)} were of twelve ` +
-    `months or less.`
+    `sentences are.` + lengths
   );
 })();
 

@@ -136,7 +136,7 @@ class TestHeaders:
     def test_a_column_this_reader_does_not_know_stops_the_build(self):
         with pytest.raises(MojFormatError, match="could not be placed"):
             classify_headers(
-                ["Offence group", "Sex", "Ethnicity", "Count"],
+                ["Offence group", "Sex", "Disposal venue", "Count"],
                 "calendar_year",
                 "a sheet",
             )
@@ -144,25 +144,27 @@ class TestHeaders:
     def test_the_error_names_every_unplaceable_heading(self):
         with pytest.raises(MojFormatError) as caught:
             classify_headers(
-                ["Offence group", "Ethnicity", "Disposal venue"],
+                ["Offence group", "Court tier", "Disposal venue"],
                 "calendar_year",
                 "a sheet",
             )
-        assert "Ethnicity" in str(caught.value)
+        assert "Court tier" in str(caught.value)
         assert "Disposal venue" in str(caught.value)
 
     def test_a_long_table_is_placed(self):
-        dimensions, periods, count = classify_headers(
+        dimensions, periods, count, measures = classify_headers(
             ["Year", "Offence group", "Measure", "Count"], "year_ending_june", "a sheet"
         )
+        assert measures == {}
         assert dimensions[1] == "offence_group"
         assert dimensions[2] == "measure"
         assert count == 3
 
     def test_a_matrix_table_is_placed(self):
-        dimensions, periods, count = classify_headers(
+        dimensions, periods, count, measures = classify_headers(
             ["Offence group", "Sex", "2024", "2025"], "calendar_year", "a sheet"
         )
+        assert measures == {}
         assert count is None
         assert [periods[2], periods[3]] == [("2024", "2024"), ("2025", "2025")]
 
@@ -758,12 +760,12 @@ class TestSayingWhatWasFound:
     """A failed read has to answer the next question, not just raise.
 
     A refresh is the only run that sees the published files and it takes about
-    a quarter of an hour, so "'view' could not be placed" alone costs a run to
-    learn what 'view' holds.
+    a quarter of an hour, so "'Court tier' could not be placed" alone costs a
+    run to learn what that column holds.
     """
 
     PAGE = [
-        ["Date", "view", "Age / Custody / Offence breakdown", "Sex", "Population"],
+        ["Date", "Court tier", "Age / Custody breakdown", "Sex", "Population"],
         ["30 June 2026", "Offence", "05: Theft offences", "Male", "1234"],
         ["30 June 2026", "Offence", "01: Violence against the person", "Female", "234"],
         ["30 June 2026", "Age", "21-24", "Male", "999"],
@@ -787,7 +789,7 @@ class TestSayingWhatWasFound:
         assert "'Sex'" not in message
 
     def test_only_a_few_values_are_shown(self):
-        rows = [["view", "Sex", "Count"]]
+        rows = [["Court tier", "Sex", "Count"]]
         rows += [[f"value {index}", "Male", "1"] for index in range(50)]
         with pytest.raises(MojFormatError) as caught:
             read_sheet(iter(rows), "calendar_year", "a sheet", Suppression())
@@ -796,7 +798,7 @@ class TestSayingWhatWasFound:
         assert "'value 6'" not in message
 
     def test_a_column_that_is_empty_says_so(self):
-        rows = [["view", "Sex", "Count"], ["", "Male", "1"]]
+        rows = [["Court tier", "Sex", "Count"], ["", "Male", "1"]]
         with pytest.raises(MojFormatError, match="every cell empty"):
             read_sheet(iter(rows), "calendar_year", "a sheet", Suppression())
 
@@ -804,7 +806,10 @@ class TestSayingWhatWasFound:
         """Which matters most for an archive, where only one member is wanted."""
 
         def read_sheets(_path):
-            yield "sentence_outcomes_obo_new", [["view", "Sex", "Count"], ["x", "Male", "1"]]
+            yield "sentence_outcomes_obo_new", [
+                ["Court tier", "Sex", "Count"],
+                ["x", "Male", "1"],
+            ]
             yield "outcomes_obo_new", [["Sex", "Count"], ["Male", "1"]]
 
         (tmp_path / "outcomes-by-offence-csvs.zip").write_bytes(b"")
@@ -820,7 +825,7 @@ class TestSayingWhatWasFound:
             moj.process(entries, tmp_path, read_sheets)
         message = str(caught.value)
         assert "sentence_outcomes_obo_new" in message
-        assert "outcomes-by-offence-csvs.zip holds: " in message
+        assert "outcomes-by-offence-csvs.zip holds:" in message
         assert "outcomes_obo_new" in message
 
 
@@ -832,3 +837,298 @@ class TestSpellingsFoundInDecember2026:
 
     def test_population_is_the_count(self):
         assert moj.DIMENSION_BY_HEADER[moj.key("Population")] == "count"
+
+    def test_the_outcomes_archive_spellings_are_placed(self):
+        """Every heading the run of 13 December 2026 reported as unplaceable.
+
+        Each is placed from what the run printed under it: "Year ending June
+        2017" is a period, "03: 15 to 17" an age band, "Lincolnshire" a force.
+        """
+        placed = {
+            "Year ending June": "period",
+            "Month": "month",
+            "Defendant Type": "defendant_type",
+            "Age Range": "age_group",
+            "Ethnicity": "ethnicity",
+            "Detailed Ethnicity": "ethnicity_detailed",
+            "Police Force Area": "force",
+            "HO Offence Code": "offence",
+        }
+        for heading, dimension in placed.items():
+            assert moj.DIMENSION_BY_HEADER[moj.key(heading)] == dimension
+
+    def test_the_period_in_a_cell_is_read_as_well_as_in_a_heading(self):
+        assert parse_period("Year ending June 2017", "year_ending_june") == (
+            "2017",
+            "year ending June 2017",
+        )
+
+    def test_the_population_tool_breakdown_column_is_placed(self):
+        assert (
+            moj.DIMENSION_BY_HEADER[
+                moj.key("Age / Custody / Offence / Ethnicity breakdown")
+            ]
+            == moj.BREAKDOWN_COLUMN
+        )
+
+
+class TestMeasureColumns:
+    """A column per measure, which is how the outcomes archive publishes.
+
+    The archive heads one column "Proceeded against" and the next "Convicted"
+    rather than carrying a measure column and one count. Read as a long sheet
+    those headings are unknown columns, which is how the refresh of 13
+    December 2026 failed.
+    """
+
+    WIDE = [
+        [
+            "Year ending June",
+            "Police Force Area",
+            "Offence Group",
+            "HO Offence Code",
+            "Sex",
+            "Proceeded against",
+            "Convicted",
+            "Immediate custody",
+        ],
+        [
+            "Year ending June 2026",
+            "Lincolnshire",
+            "04: Theft offences",
+            "04611 - Theft from shops",
+            "Male",
+            "900",
+            "700",
+            "100",
+        ],
+    ]
+
+    def test_one_row_becomes_one_record_per_measure(self):
+        records = read_sheet(iter(self.WIDE), "year_ending_june", "a sheet", Suppression())
+        found = {record.dimensions["measure"]: record.value for record in records}
+        assert found == {
+            "Proceeded against": 900,
+            "Convicted": 700,
+            "Immediate custody": 100,
+        }
+        assert {record.period for record in records} == {"2026"}
+
+    def test_the_measures_reach_the_derived_table(self):
+        records = read_sheet(iter(self.WIDE), "year_ending_june", "a sheet", Suppression())
+        rows = build_court_outcomes(records, {})
+        theft = {
+            row["measure"]: row["value"]
+            for row in rows
+            if row["offence_set"] == "theft" and row["sex"] == "All"
+        }
+        assert theft == {
+            "proceeded_against": 900,
+            "convicted": 700,
+            "immediate_custody": 100,
+        }
+
+    def test_a_measure_this_reader_does_not_know_stops_the_build(self):
+        with pytest.raises(MojFormatError, match="could not be placed"):
+            classify_headers(
+                ["Year", "Offence group", "Proceeded against", "Bound over"],
+                "year_ending_june",
+                "a sheet",
+            )
+
+    def test_a_count_column_and_a_measure_column_together_stop_the_build(self):
+        with pytest.raises(MojFormatError, match="double the figure"):
+            classify_headers(
+                ["Year", "Offence group", "Convicted", "Count"],
+                "year_ending_june",
+                "a sheet",
+            )
+
+    def test_a_measure_column_and_a_measure_dimension_together_stop_the_build(self):
+        with pytest.raises(MojFormatError, match="named after a measure"):
+            classify_headers(
+                ["Year", "Measure", "Convicted"], "year_ending_june", "a sheet"
+            )
+
+    def test_measure_columns_under_periods_across_the_top_stop_the_build(self):
+        with pytest.raises(MojFormatError, match="cannot be in both"):
+            classify_headers(
+                ["Offence group", "Convicted", "2025"], "calendar_year", "a sheet"
+            )
+
+    def test_the_published_heading_is_what_reaches_the_series(self):
+        """The record carries the file's spelling; the series normalises it.
+
+        A measure column and a measure column heading therefore reach the
+        series by the same path, so an edition that renames a measure is
+        reported the same way whichever shape it publishes.
+        """
+        records = read_sheet(
+            iter(
+                [
+                    ["Year ending June", "Offence Group", "Sentenced to immediate custody"],
+                    ["Year ending June 2026", "04: Theft offences", "70"],
+                ]
+            ),
+            "year_ending_june",
+            "a sheet",
+            Suppression(),
+        )
+        assert records[0].dimensions["measure"] == "Sentenced to immediate custody"
+        rows = build_court_outcomes(records, {})
+        assert {row["measure"] for row in rows} == {"immediate_custody"}
+
+
+class TestStackedViews:
+    """One sheet holding several views of the same prisoners.
+
+    The prison population data tool publishes the long sheet behind its pivot,
+    and that sheet holds every view the pivot offers. Adding two of them
+    together counts the prison twice.
+    """
+
+    SHEET = [
+        ["view", "Establishment", "Sex", "Age / Custody / Offence / Ethnicity breakdown",
+         "Date", "Population"],
+        ["a Establishment*Sex*Age band", "HMP A", "Male", "21 to 24", "30 June 2026", "10"],
+        ["a Establishment*Sex*Age band", "HMP A", "Male", "25 to 29", "30 June 2026", "20"],
+        ["c Establishment*Sex*Offence group", "HMP A", "Male", "04: Theft offences",
+         "30 June 2026", "40"],
+        ["c Establishment*Sex*Offence group", "HMP A", "Female", "04: Theft offences",
+         "30 June 2026", "5"],
+    ]
+
+    VIEW = moj.StackedViews(wanted="Establishment*Sex*Offence group", breakdown="offence_group")
+
+    def test_only_the_rows_of_the_wanted_view_are_read(self):
+        records = read_sheet(
+            iter(self.SHEET), "snapshot_date", "a sheet", Suppression(), self.VIEW
+        )
+        assert sum(record.value for record in records) == 45
+        assert {record.dimensions["offence_group"] for record in records} == {
+            "04: Theft offences"
+        }
+
+    def test_the_view_column_does_not_reach_the_records(self):
+        records = read_sheet(
+            iter(self.SHEET), "snapshot_date", "a sheet", Suppression(), self.VIEW
+        )
+        assert all(moj.VIEW_COLUMN not in record.dimensions for record in records)
+        assert all(moj.BREAKDOWN_COLUMN not in record.dimensions for record in records)
+
+    def test_the_letter_in_front_of_the_view_does_not_have_to_be_known(self):
+        """Matched by containment, as a table identifier is."""
+        records = read_sheet(
+            iter(self.SHEET), "snapshot_date", "a sheet", Suppression(), self.VIEW
+        )
+        assert records
+
+    def test_a_stacked_sheet_with_no_view_asked_for_stops_the_build(self):
+        with pytest.raises(MojFormatError, match="counts the prison twice"):
+            read_sheet(iter(self.SHEET), "snapshot_date", "a sheet", Suppression())
+
+    def test_a_view_asked_for_where_the_sheet_has_none_stops_the_build(self):
+        with pytest.raises(MojFormatError, match="no 'view' column"):
+            read_sheet(
+                iter(
+                    [
+                        ["Establishment", "Sex", "Date", "Population"],
+                        ["HMP A", "Male", "30 June 2026", "10"],
+                    ]
+                ),
+                "snapshot_date",
+                "a sheet",
+                Suppression(),
+                self.VIEW,
+            )
+
+    def test_a_view_that_matches_nothing_lists_the_views_that_are_there(self):
+        asked = moj.StackedViews(wanted="Establishment*Sex*Ethnicity", breakdown="ethnicity")
+        with pytest.raises(MojFormatError) as caught:
+            read_sheet(
+                iter(self.SHEET), "snapshot_date", "a sheet", Suppression(), asked
+            )
+        message = str(caught.value)
+        assert "'a Establishment*Sex*Age band'" in message
+        assert "'c Establishment*Sex*Offence group'" in message
+
+    def test_a_breakdown_that_collides_with_a_column_stops_the_build(self):
+        sheet = [
+            ["view", "Offence group", "Age / Custody / Offence / Ethnicity breakdown",
+             "Date", "Population"],
+            ["c Establishment*Sex*Offence group", "04: Theft offences",
+             "04: Theft offences", "30 June 2026", "10"],
+        ]
+        with pytest.raises(MojFormatError, match="overwrite the other"):
+            read_sheet(iter(sheet), "snapshot_date", "a sheet", Suppression(), self.VIEW)
+
+    def test_the_prison_population_source_names_the_view_it_reads(self):
+        source = next(
+            source
+            for source in MOJ_SOURCES
+            if source.kind == KIND_OMSQ_PRISON_POPULATION
+        )
+        assert source.views is not None
+        assert source.views.breakdown == "offence_group"
+
+
+class TestColumnsNamedAsSkipped:
+    """The outcomes tool's own filter flags and the averages it worked out."""
+
+    def test_a_named_column_is_skipped(self):
+        dimensions, _, count, measures = classify_headers(
+            ["Year", "Offence group", "Convicted", "acsl_months"],
+            "year_ending_june",
+            "a sheet",
+            ignore=("acsl_months",),
+        )
+        assert count is None
+        assert list(measures.values()) == ["Convicted"]
+        assert 3 not in dimensions
+
+    def test_a_column_not_named_still_stops_the_build(self):
+        with pytest.raises(MojFormatError, match="could not be placed"):
+            classify_headers(
+                ["Year", "Offence group", "Convicted", "acsl_months"],
+                "year_ending_june",
+                "a sheet",
+                ignore=("custody_rate_filter",),
+            )
+
+    def test_the_outcomes_source_names_what_it_skips(self):
+        source = next(
+            source
+            for source in MOJ_SOURCES
+            if source.kind == KIND_CJSQ_OUTCOMES_BY_OFFENCE
+        )
+        assert "acsl_months" in source.ignore
+        assert source.tables == ("pros_conv_sent",)
+
+
+class TestWhatTheOtherTablesHold:
+    """Every run says what the archive members it passed over are made of."""
+
+    def test_the_outline_carries_headings_and_values(self):
+        def read_sheets(_path):
+            yield "pros_conv_sent_obo_new", iter(
+                [["Year ending June", "Convicted"], ["Year ending June 2026", "900"]]
+            )
+            yield "sentence_outcomes_obo_new", iter(
+                [
+                    ["Custodial Sentence Length", "Sentenced"],
+                    ["01: Up to and including 1 month", "70"],
+                    ["01: Up to and including 1 month", "80"],
+                ]
+            )
+
+        outline = moj._what_the_file_holds(read_sheets, Path(__file__), values=True)
+        assert "sentence_outcomes_obo_new" in outline
+        assert "'Custodial Sentence Length'" in outline
+        assert "'01: Up to and including 1 month'" in outline
+
+    def test_a_failure_lists_the_headings_without_the_values(self):
+        def read_sheets(_path):
+            yield "compensation_obo_new", iter([["Compensation Amount", "Count"]])
+
+        outline = moj._what_the_file_holds(read_sheets, Path(__file__))
+        assert "'Compensation Amount'" in outline

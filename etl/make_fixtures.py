@@ -268,22 +268,25 @@ def write_csv(path: Path, headers: list[str], rows: list[list[object]]) -> None:
 
 
 def write_csv_zip(
-    path: Path, member: str, headers: list[str], rows: list[list[object]]
+    path: Path, members: list[tuple[str, list[str], list[list[object]]]]
 ) -> None:
-    """One CSV inside an archive, the shape the real file is published in.
+    """Several CSVs inside an archive, the shape the real file is published in.
 
     The Criminal Justice Statistics data behind the interactive tools is a zip
-    of CSVs. A fixture written as a bare CSV would leave the archive reading
-    untested, and the fixture build is the only thing that exercises the reader
-    before a quarterly refresh does.
+    of CSVs, and the published archive holds three of them where one is
+    wanted. A fixture written as a bare CSV, or as an archive of one member,
+    would leave both the archive reading and the choice between members
+    untested, and the fixture build is the only thing that exercises the
+    reader before a quarterly refresh does.
     """
     path.parent.mkdir(parents=True, exist_ok=True)
-    buffer = io.StringIO()
-    writer = csv.writer(buffer)
-    writer.writerow(headers)
-    writer.writerows(rows)
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as archive:
-        archive.writestr(member, buffer.getvalue())
+        for member, headers, rows in members:
+            buffer = io.StringIO()
+            writer = csv.writer(buffer)
+            writer.writerow(headers)
+            writer.writerows(rows)
+            archive.writestr(member, buffer.getvalue())
 
 
 def sha256_of(path: Path) -> str:
@@ -307,20 +310,63 @@ def sha256_of(path: Path) -> str:
 # where the published figures run to tens of thousands and nothing about them
 # is regular.
 
+# Spelled as the refresh of 13 December 2026 found them in
+# outcomes-by-offence-csvs.zip. The archive holds three tables and this is the
+# one the panels read: one row per combination, a column for each count, and
+# the tool's own filter and average columns beside them. The two tables the
+# reader passes over are written into the fixture as well, because choosing
+# between them is the part most likely to be wrong.
 MOJ_COURT_HEADERS = [
-    "Year",
+    "Year ending June",
+    "Month",
+    "Defendant Type",
+    "Police Force Area",
+    "Offence Group",
+    "HO Offence Code",
     "Sex",
-    "Age group",
-    "Offence group",
-    "Offence",
-    "Custodial sentence length",
-    "Measure",
-    "Count",
+    "Age Range",
+    "Ethnicity",
+    "Detailed Ethnicity",
+    "Proceeded against",
+    "Convicted",
+    "Sentenced",
+    "Immediate custody",
+    "custody_rate_filter",
+    "acsl_months",
+]
+
+MOJ_SENTENCE_OUTCOME_HEADERS = [
+    "Year ending June",
+    "Police Force Area",
+    "Offence Group",
+    "Sex",
+    "Sentence Outcome",
+    "Detailed Sentence Outcome",
+    "Custodial Sentence Length",
+    "Sentenced",
+]
+
+MOJ_COMPENSATION_HEADERS = [
+    "Year ending June",
+    "Police Force Area",
+    "Offence Group",
+    "Compensation Amount",
+    "Ordered to pay compensation",
 ]
 
 MOJ_RECEPTIONS_HEADERS = ["Offence group", "Sex", "Remand type"]
 MOJ_SENTENCED_HEADERS = ["Offence group", "Sex"]
-MOJ_POPULATION_HEADERS = ["Establishment", "Sex", "Offence group"]
+# The prison population data tool, as the refresh of 13 December 2026 found
+# it: the long sheet behind the tool's pivot, with a column naming the view
+# each row belongs to and one breakdown column whose meaning follows from it.
+MOJ_POPULATION_HEADERS = [
+    "view",
+    "Establishment",
+    "Sex",
+    "Age / Custody / Offence / Ethnicity breakdown",
+    "Date",
+    "Population",
+]
 
 # Spelled as the published files spell them, because the readers match the
 # theft definitions on these strings.
@@ -330,15 +376,13 @@ MOJ_OFFENCE_GROUPS = [
     ("08: Drug offences", ["92 Possession of drugs"]),
 ]
 
+#: The measure columns, in the order the fixture writes them. Each is a
+#: heading in MOJ_COURT_HEADERS above and a scale below.
 MOJ_MEASURES = [
     "Proceeded against",
     "Convicted",
     "Sentenced",
     "Immediate custody",
-    # Present in the published file and not used by any panel. It is here so
-    # the coverage report has something to list, which is how an edition that
-    # renames a measure we do use becomes visible.
-    "Community sentence",
 ]
 
 MOJ_SENTENCE_BANDS = [
@@ -348,8 +392,25 @@ MOJ_SENTENCE_BANDS = [
 ]
 
 MOJ_SEXES = ["Female", "Male"]
-MOJ_AGE_GROUPS = ["Juveniles (10-17)", "Adults (18+)"]
 MOJ_ESTABLISHMENTS = ["HMP Fixture North", "HMP Fixture South"]
+
+# The dimensions the outcomes archive publishes that no panel reads. Two
+# values each, so that the reader's summing out is exercised by the fixture
+# build rather than only by the unit tests. Spelled as the published file
+# spells them, numbered prefix and all.
+MOJ_COURT_AGE_RANGES = ["03: 15 to 17", "05: 21 to 24"]
+MOJ_COURT_MONTHS = ["03: September", "09: March"]
+MOJ_COURT_FORCES = ["Avon and Somerset", "Lincolnshire"]
+MOJ_COURT_DEFENDANTS = ["01: Person", "02: Companies, public bodies, etc."]
+MOJ_COURT_ETHNICITIES = [("04: White", "13: White British")]
+
+#: How many rows of the fixture carry each count, which is why the scales
+#: below are an eighth of what one row would otherwise hold. Change either and
+#: the fixture funnel changes size.
+MOJ_COURT_COMBINATIONS = (
+    len(MOJ_COURT_MONTHS) * len(MOJ_COURT_FORCES) * len(MOJ_COURT_DEFENDANTS)
+    * len(MOJ_COURT_ETHNICITIES)
+)
 
 
 # Every invented count ends in 77. A column of figures all ending in the same
@@ -361,11 +422,14 @@ MOJ_ESTABLISHMENTS = ["HMP Fixture North", "HMP Fixture South"]
 # always descends. Overlapping ranges let convicted land above proceeded
 # against, which draws a chart that rises and so hides a real fault.
 MOJ_COUNT_SCALES = {
-    "Proceeded against": (100, 120),
-    "Convicted": (80, 95),
-    "Sentenced": (70, 85),
-    "Immediate custody": (8, 12),
-    "Community sentence": (20, 40),
+    # An eighth of what a single row held before, because the court fixture
+    # now publishes each count across MOJ_COURT_COMBINATIONS rows of month,
+    # force, defendant type and ethnicity. The totals the panels draw are
+    # therefore about what they were.
+    "Proceeded against": (13, 16),
+    "Convicted": (10, 12),
+    "Sentenced": (7, 9),
+    "Immediate custody": (1, 2),
     "remand": (15, 20),
     "sentenced admissions": (35, 45),
     "population": (16, 22),
@@ -382,7 +446,6 @@ MOJ_TREND_PER_PERIOD = {
     "Convicted": 0.05,
     "Sentenced": 0.05,
     "Immediate custody": 0.07,
-    "Community sentence": -0.02,
     "remand": 0.03,
     "sentenced admissions": 0.02,
     "population": 0.004,
@@ -403,32 +466,96 @@ def moj_count(rng: random.Random, scale: str, period_index: int = 0) -> int:
 
 
 def generate_moj_court(rng: random.Random, years: list[int]) -> list[list[object]]:
+    """Prosecutions, convictions and sentences, as a column for each count."""
     rows: list[list[object]] = []
+    offences = [
+        (group, offence) for group, offences in MOJ_OFFENCE_GROUPS for offence in offences
+    ]
     for year_index, year in enumerate(years):
-        for group, offences in MOJ_OFFENCE_GROUPS:
-            for offence in offences:
-                for sex in MOJ_SEXES:
-                    for age in MOJ_AGE_GROUPS:
-                        for measure in MOJ_MEASURES:
-                            bands = (
-                                MOJ_SENTENCE_BANDS
-                                if measure == "Immediate custody"
-                                else [""]
-                            )
-                            for band in bands:
-                                rows.append(
-                                    [
-                                        f"Year ending June {year}",
-                                        sex,
-                                        age,
-                                        group,
-                                        offence,
-                                        band,
-                                        measure,
-                                        moj_count(rng, measure, year_index),
-                                    ]
-                                )
+        for group, offence in offences:
+            for sex in MOJ_SEXES:
+                for age in MOJ_COURT_AGE_RANGES:
+                    for month in MOJ_COURT_MONTHS:
+                        for force in MOJ_COURT_FORCES:
+                            for defendant in MOJ_COURT_DEFENDANTS:
+                                for ethnicity, detailed in MOJ_COURT_ETHNICITIES:
+                                    rows.append(
+                                        [
+                                            f"Year ending June {year}",
+                                            month,
+                                            defendant,
+                                            force,
+                                            group,
+                                            offence,
+                                            sex,
+                                            age,
+                                            ethnicity,
+                                            detailed,
+                                        ]
+                                        + [
+                                            moj_count(rng, measure, year_index)
+                                            for measure in MOJ_MEASURES
+                                        ]
+                                        # The tool's own filter flag and its
+                                        # average sentence length. Both are
+                                        # named in etl/moj_sources.py as
+                                        # columns the reader skips, and the
+                                        # fixture carries them so that the
+                                        # skipping is exercised.
+                                        + ["1", "4.2"]
+                                    )
     return rows
+
+
+def generate_moj_sentence_outcomes(
+    rng: random.Random, years: list[int]
+) -> list[list[object]]:
+    """The archive's second table, which this reader does not read.
+
+    It is in the fixture because the choice between the three tables is the
+    part most likely to be wrong, and because this is the table that carries
+    the custodial sentence length. Nothing on the site is built from it today:
+    the length bands the panels would need are here, and what its sentence
+    outcomes mean has not been established against the published file.
+    """
+    rows: list[list[object]] = []
+    for year in years[-2:]:
+        for group, _ in MOJ_OFFENCE_GROUPS:
+            for outcome, detailed in (
+                ("Immediate custody", "Standard Determinate Sentence"),
+                ("Suspended sentence", "Suspended sentence"),
+            ):
+                for band in MOJ_SENTENCE_BANDS:
+                    rows.append(
+                        [
+                            f"Year ending June {year}",
+                            MOJ_COURT_FORCES[0],
+                            group,
+                            MOJ_SEXES[0],
+                            outcome,
+                            detailed,
+                            band,
+                            moj_count(rng, "Sentenced"),
+                        ]
+                    )
+    return rows
+
+
+def generate_moj_compensation(
+    rng: random.Random, years: list[int]
+) -> list[list[object]]:
+    """The archive's third table, which this reader does not read either."""
+    return [
+        [
+            f"Year ending June {year}",
+            MOJ_COURT_FORCES[0],
+            group,
+            "03: Over £100 and up to and including £200",
+            moj_count(rng, "Sentenced"),
+        ]
+        for year in years[-2:]
+        for group, _ in MOJ_OFFENCE_GROUPS
+    ]
 
 
 def generate_moj_remand(
@@ -468,21 +595,47 @@ def generate_moj_sentenced(
 def generate_moj_population(
     rng: random.Random, snapshots: list[str]
 ) -> list[list[object]]:
-    """Prisoners held, with a suppressed cell so the rule is exercised."""
-    rows: list[list[object]] = [MOJ_POPULATION_HEADERS + snapshots]
-    for establishment in MOJ_ESTABLISHMENTS:
-        for sex in MOJ_SEXES:
-            for group, _ in MOJ_OFFENCE_GROUPS:
-                cells: list[object] = []
-                for index, _ in enumerate(snapshots):
-                    # One cell in each female row is withheld, as the published
-                    # tool withholds any value of two or fewer. The reader must
-                    # leave it out of the total rather than read it as zero.
-                    suppressed = sex == "Female" and index % 5 == 2
-                    cells.append(
-                        "[c]" if suppressed else moj_count(rng, "population", index)
-                    )
-                rows.append([establishment, sex, group] + cells)
+    """Prisoners held, in the shape the data tool publishes them.
+
+    One long sheet behind the tool's pivot, holding every view the pivot
+    offers one after another: a column names the view each row belongs to, and
+    a single breakdown column holds whatever that view breaks down by. Only
+    the rows of the offence group view are read, because the views are the
+    same prisoners counted several ways.
+
+    The two views here are not reconciled with each other. What the fixture
+    exercises is the choosing of one, and a fixture that made the two agree
+    would say something about the published file that has not been checked.
+
+    One cell in each female row of the view that is read is withheld, as the
+    published tool withholds any value of two or fewer. The reader must leave
+    it out of the total rather than read it as zero.
+    """
+    rows: list[list[object]] = [MOJ_POPULATION_HEADERS]
+    views = (
+        ("a Establishment*Sex*Age band", MOJ_COURT_AGE_RANGES),
+        ("c Establishment*Sex*Offence group", [group for group, _ in MOJ_OFFENCE_GROUPS]),
+    )
+    for view, breakdown in views:
+        for establishment in MOJ_ESTABLISHMENTS:
+            for sex in MOJ_SEXES:
+                for index, snapshot in enumerate(snapshots):
+                    for position, value in enumerate(breakdown):
+                        suppressed = (
+                            sex == "Female"
+                            and view.endswith("Offence group")
+                            and (index + position) % 5 == 2
+                        )
+                        rows.append(
+                            [
+                                view,
+                                establishment,
+                                sex,
+                                value,
+                                snapshot,
+                                "[c]" if suppressed else moj_count(rng, "population", index),
+                            ]
+                        )
     return rows
 
 
@@ -573,9 +726,25 @@ def main() -> int:
     court_path = PATHS.raw / "fixture-moj-cjsq-outcomes-by-offence.zip"
     write_csv_zip(
         court_path,
-        "fixture-outcomes-by-offence.csv",
-        MOJ_COURT_HEADERS,
-        generate_moj_court(rng, court_years),
+        [
+            # Named as the published archive names its members, because which
+            # member is read is matched on the name.
+            (
+                "pros_conv_sent_obo_new.csv",
+                MOJ_COURT_HEADERS,
+                generate_moj_court(rng, court_years),
+            ),
+            (
+                "sentence_outcomes_obo_new.csv",
+                MOJ_SENTENCE_OUTCOME_HEADERS,
+                generate_moj_sentence_outcomes(rng, court_years),
+            ),
+            (
+                "compensation_obo_new.csv",
+                MOJ_COMPENSATION_HEADERS,
+                generate_moj_compensation(rng, court_years),
+            ),
+        ],
     )
     entries.append(
         _moj_fixture_entry(
@@ -583,7 +752,7 @@ def main() -> int:
             "moj_cjsq_outcomes_by_offence",
             "FIXTURE Criminal Justice Statistics, outcomes by offence",
             "year_ending_june",
-            [],
+            ["pros_conv_sent"],
             now,
         )
     )

@@ -44,6 +44,26 @@ DATA_EXTENSIONS = (".csv", ".zip", ".ods", ".xlsx")
 
 
 @dataclass(frozen=True)
+class StackedViews:
+    """One view of a sheet that stacks several pivot views in one long table.
+
+    The prison population data tool publishes a pivot and the long sheet
+    behind it. That sheet holds every view the pivot offers, one after
+    another, with a column naming the view each row belongs to and a single
+    breakdown column whose meaning follows from the view: age band in the view
+    that breaks down by age band, offence group in the view that breaks down
+    by offence group. The views are the same prisoners counted several ways,
+    so a reader that took them all would count the prison once per view.
+    """
+
+    #: The view to read. Matched by containment, as a table identifier is, so
+    #: the letter an edition puts in front of the name need not be known.
+    wanted: str
+    #: The dimension this view's breakdown column holds.
+    breakdown: str
+
+
+@dataclass(frozen=True)
 class MojSource:
     """One publication page, and the single file wanted from it."""
 
@@ -71,6 +91,14 @@ class MojSource:
     #: writes them. Editions have used dots, underscores and spaces, so they
     #: are matched loosely by table_key below.
     tables: tuple[str, ...] = ()
+    #: For a sheet that stacks several pivot views, which view to read.
+    views: StackedViews | None = None
+    #: Columns this source publishes that are not a dimension, a period or a
+    #: count, and are therefore skipped. Each is named here rather than
+    #: matched by a pattern: an unknown column stops the build on purpose, and
+    #: the only thing that should get past that is a column someone has looked
+    #: at and written down.
+    ignore: tuple[str, ...] = ()
     notes: str = ""
 
 
@@ -111,10 +139,30 @@ MOJ_SOURCES: tuple[MojSource, ...] = (
             "and sentenced to immediate custody, by offence, sex and age group."
         ),
         period_kind="year_ending_june",
+        tables=("pros_conv_sent",),
+        ignore=(
+            # The tool's own filter flags, which say which rows each view of
+            # the tool shows rather than counting anything.
+            "custody_rate_filter",
+            "acsl_filter",
+            "avg_fine_filter_persons",
+            "avg_fine_filter_companies",
+            # Figures the tool has already worked out from the counts beside
+            # them. An average cannot be added to another average, and a sum
+            # of money is not a count of defendants.
+            "acsl_months",
+            "fine_amount_persons",
+            "fine_amount_companies",
+        ),
         notes=(
             "The CSV is taken rather than the spreadsheet tool. The tool holds "
             "its data in a Power Pivot model, which openpyxl cannot read, so a "
-            "figure taken from it could not be rebuilt from the file we keep."
+            "figure taken from it could not be rebuilt from the file we keep. "
+            "The archive holds three tables: prosecutions, convictions and "
+            "sentences, which is the one read here; sentence outcomes, which "
+            "breaks the sentences down by type and length; and compensation. "
+            "Reading more than one of them would count the same defendants "
+            "twice."
         ),
     ),
     MojSource(
@@ -166,12 +214,19 @@ MOJ_SOURCES: tuple[MojSource, ...] = (
         ),
         period_kind="snapshot_date",
         tables=("PT Data",),
+        views=StackedViews(
+            wanted="Establishment*Sex*Offence group",
+            breakdown="offence_group",
+        ),
         notes=(
             "The workbook holds a pivot table and the data behind it. The data "
             "sheet is the one read: a pivot is a view of figures held "
-            "elsewhere in the file, and openpyxl cannot read one back. Values "
-            "of two or fewer are published as [c] and are excluded, never "
-            "imputed, so a total here is a total of what was published."
+            "elsewhere in the file, and openpyxl cannot read one back. That "
+            "sheet stacks every view the pivot offers, so only the rows of the "
+            "view named above are read: the views are the same prisoners "
+            "counted several ways. Values of two or fewer are published as [c] "
+            "and are excluded, never imputed, so a total here is a total of "
+            "what was published."
         ),
     ),
 )
