@@ -30,6 +30,8 @@ interface Props {
     wide?: boolean;
     /** Let the text columns wrap, so a long offence name does not set the width. */
     wrapText?: boolean;
+    /** A totals row, where the rows sum to something worth stating. */
+    footer?: Record<string, string | number>;
   };
 }
 
@@ -101,6 +103,7 @@ const applied = byIds(annotationIds).sort(
       rows={table.rows}
       wide={table.wide}
       wrapText={table.wrapText}
+      footer={table.footer}
     />
   </details>
 </figure>

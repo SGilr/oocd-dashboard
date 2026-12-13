@@ -30,9 +30,26 @@ interface Props {
    * across two lines is not a figure.
    */
   wrapText?: boolean;
+  /**
+   * A totals row, keyed like the rows above it. It goes in a tfoot, which is
+   * where a total belongs: a screen reader announces it as a summary of the
+   * table rather than as one more observation, and a reader scrolling a long
+   * table in the scroll box keeps it in view at the bottom in the same way the
+   * header stays at the top. Leave it out where the rows do not sum to
+   * anything, which is most of them.
+   */
+  footer?: Record<string, string | number>;
 }
 
-const { caption, columns, rows, id, wide = false, wrapText = false } = Astro.props;
+const {
+  caption,
+  columns,
+  rows,
+  id,
+  wide = false,
+  wrapText = false,
+  footer,
+} = Astro.props;
 
 // A stable id, so the build stays reproducible and two captions that share their
 // opening words still get different ids.
@@ -86,5 +103,20 @@ const captionId = `table-caption-${digest(caption)}`;
         ))
       }
     </tbody>
+    {
+      footer && (
+        <tfoot>
+          <tr>
+            {columns.map((column, index) =>
+              index === 0 ? (
+                <th scope="row">{footer[column.key]}</th>
+              ) : (
+                <td class={column.numeric ? "numeric" : undefined}>{footer[column.key]}</td>
+              )
+            )}
+          </tr>
+        </tfoot>
+      )
+    }
   </table>
 </div>

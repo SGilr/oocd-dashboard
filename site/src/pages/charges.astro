@@ -163,6 +163,36 @@ const totalChargeChange = totalLatestCharge - totalBaseCharge;
 const totalBaseOocd = groups.reduce((sum, entry) => sum + entry.baseOocd, 0);
 const totalLatestOocd = groups.reduce((sum, entry) => sum + entry.latestOocd, 0);
 
+/**
+ * The same totals from the subgroup table.
+ *
+ * The subgroups nest inside the groups, so these are the same national figures
+ * reached by a second route, and the page prints both with a total under each.
+ * If the two ever disagree, one of the two tables under them is wrong and the
+ * page should not be built: a reader comparing the bottom row of one with the
+ * bottom row of the other is entitled to find them the same.
+ */
+const subgroupBaseCharge = subgroups.reduce((sum, entry) => sum + entry.baseCharge, 0);
+const subgroupLatestCharge = subgroups.reduce((sum, entry) => sum + entry.latestCharge, 0);
+const subgroupBaseOocd = subgroups.reduce((sum, entry) => sum + entry.baseOocd, 0);
+const subgroupLatestOocd = subgroups.reduce((sum, entry) => sum + entry.latestOocd, 0);
+
+for (const [what, byGroup, bySubgroup] of [
+  [`charges in ${BASELINE}`, totalBaseCharge, subgroupBaseCharge],
+  [`charges in ${latestYear}`, totalLatestCharge, subgroupLatestCharge],
+  [`out of court outcomes in ${BASELINE}`, totalBaseOocd, subgroupBaseOocd],
+  [`out of court outcomes in ${latestYear}`, totalLatestOocd, subgroupLatestOocd],
+] as [string, number, number][]) {
+  if (byGroup !== bySubgroup) {
+    throw new Error(
+      `The offence group and offence subgroup tables disagree on ${what}: ` +
+        `${byGroup} by group, ${bySubgroup} by subgroup. Both are derived from ` +
+        "the same outcomes files, so one of the two derived tables has lost or " +
+        "double counted rows."
+    );
+  }
+}
+
 const theft = groups.find((entry) => entry.key === "Theft offences");
 
 /** Share of the national growth in charges. Negative where a group fell. */
@@ -172,6 +202,18 @@ const shareOfGrowth = (value: number) =>
 /** A share, with the same minus sign (U+2212) as every other figure here. */
 const sharePct = (value: number, places = 1) =>
   `${shareOfGrowth(value).toFixed(places).replace("-", "\u2212")}%`;
+
+/**
+ * One figure as a percentage of the total it is part of.
+ *
+ * A contribution to a total, which is a different thing from the share of
+ * growth above: that one divides by a change and can be negative, this one
+ * divides by a level and cannot. One decimal place, because the smallest
+ * forces contribute a few tenths of a per cent and rounding those to zero
+ * would print a column of noughts.
+ */
+const shareOfTotal = (value: number, total: number) =>
+  total === 0 ? "not available" : `${((value / total) * 100).toFixed(1)}%`;
 
 /**
  * What theft charges did over the period, in one clause.
@@ -398,11 +440,26 @@ const forceTableCaption =
   `Charges and out of court outcomes by offence group, ${BASELINE} to ${latestYear}. ` +
   `Basis: ${BASIS_LABELS[basis].toLowerCase()}`;
 
+/**
+ * National charges in the latest year, by offence group and in total.
+ *
+ * The denominator of the share column below. It travels in the payload so the
+ * script divides by the same number the server rendered the first force
+ * against, rather than summing the table it is about to redraw.
+ */
+const nationalLatest = groupTotals(latestYear);
+const nationalGroupCharge = groupNames.map(
+  (group) => nationalLatest.get(group)?.charge ?? 0
+);
+
 const forcePayload = {
   groups: groupNames,
   caption: forceTableCaption,
   baseline: BASELINE,
   latest: latestYear,
+  nationalGroupCharge,
+  nationalTotalCharge: totalLatestCharge,
+  allForces: `All ${forces.length} forces`,
   forces: forces.map((force) => {
     const base = groupTotals(BASELINE, force.slug);
     const now = groupTotals(latestYear, force.slug);
@@ -424,11 +481,35 @@ const forceTableRows = firstForce.rows
     group: groupNames[index],
     baseCharge: cells[0],
     latestCharge: cells[1],
+    nationalShare: shareOfTotal(cells[1], nationalGroupCharge[index]),
     chargeChange: cells[1] - cells[0],
     chargePct: change(cells[0], cells[1]),
     oocdChange: cells[3] - cells[2],
   }))
   .filter((row) => row.baseCharge !== 0 || row.latestCharge !== 0 || row.oocdChange !== 0);
+
+/**
+ * The selected force's own totals.
+ *
+ * Summed from the rows the table shows rather than read from another table, so
+ * the bottom row is the sum of the column above it even if a group is ever
+ * filtered out of the rows. A row is filtered only when it is empty in both
+ * years, which contributes nothing to any of these.
+ */
+const forceTotals = (rows: typeof forceTableRows) => {
+  const sum = (key: "baseCharge" | "latestCharge" | "oocdChange") =>
+    rows.reduce((total, row) => total + row[key], 0);
+  const baseCharge = sum("baseCharge");
+  const latestCharge = sum("latestCharge");
+  return {
+    baseCharge,
+    latestCharge,
+    chargeChange: latestCharge - baseCharge,
+    chargePct: change(baseCharge, latestCharge),
+    oocdChange: sum("oocdChange"),
+  };
+};
+const firstForceTotals = forceTotals(forceTableRows);
 
 /** Every force, by the change in its charge count. Not a ranking of anything else. */
 const forceSummary = forces
@@ -452,6 +533,37 @@ const forceSummary = forces
     };
   })
   .sort((a, b) => b.chargeChange - a.chargeChange);
+
+/**
+ * The forces sum to the national figures above, which is what makes the share
+ * column a share of the whole rather than of most of it.
+ *
+ * Both are summed from the same derived table, so they agree by construction,
+ * and this says so out loud if that ever stops being true. A force present in
+ * one table and absent from the other would otherwise give a column of shares
+ * that quietly does not reach a hundred.
+ */
+const forceSummaryTotals = {
+  baseCharge: forceSummary.reduce((sum, row) => sum + row.baseCharge, 0),
+  latestCharge: forceSummary.reduce((sum, row) => sum + row.latestCharge, 0),
+  chargeChange: forceSummary.reduce((sum, row) => sum + row.chargeChange, 0),
+  theftChange: forceSummary.reduce((sum, row) => sum + row.theftChange, 0),
+  oocdChange: forceSummary.reduce((sum, row) => sum + row.oocdChange, 0),
+};
+
+for (const [what, national, byForce] of [
+  [`charges in ${BASELINE}`, totalBaseCharge, forceSummaryTotals.baseCharge],
+  [`charges in ${latestYear}`, totalLatestCharge, forceSummaryTotals.latestCharge],
+] as [string, number, number][]) {
+  if (national !== byForce) {
+    throw new Error(
+      `The national total and the ${forces.length} forces disagree on ${what}: ` +
+        `${national} nationally, ${byForce} summed across forces. The share of ` +
+        "the national total each force is given would not be a share of the " +
+        "whole, so the page is not built."
+    );
+  }
+}
 
 /**
  * True where some force's theft charges grew by more than its charges grew
@@ -1307,6 +1419,19 @@ const quarterComparison = {
         oocdChange: signed(entry.oocdChange),
         share: sharePct(entry.chargeChange),
       })),
+      footer: {
+        group: "All offence groups",
+        baseCharge: n(totalBaseCharge),
+        latestCharge: n(totalLatestCharge),
+        chargeChange: signed(totalChargeChange),
+        chargePct: pct(change(totalBaseCharge, totalLatestCharge)),
+        oocdChange: signed(totalLatestOocd - totalBaseOocd),
+        // Every group's share is a share of this one number, so the column
+        // sums to the whole of the growth by construction. Where charges did
+        // not grow there is no growth to take a share of, and the column says
+        // so rather than printing 100 per cent of nothing.
+        share: totalChargeChange === 0 ? "not available" : "100.0%",
+      },
     }}
   >
     <ul class="legend" aria-label="Series" slot="legend">
@@ -1346,6 +1471,11 @@ const quarterComparison = {
         chargeChange: signed(entry.chargeChange),
         share: sharePct(entry.chargeChange),
       })),
+      footer: {
+        group: "All offence groups",
+        chargeChange: signed(totalChargeChange),
+        share: totalChargeChange === 0 ? "not available" : "100.0%",
+      },
     }}
   />
 
@@ -1388,6 +1518,15 @@ const quarterComparison = {
         chargePct: pct(entry.chargePct),
         oocdChange: signed(entry.oocdChange),
       })),
+      footer: {
+        subgroup: "All subgroups",
+        group: `${groups.length} groups`,
+        baseCharge: n(subgroupBaseCharge),
+        latestCharge: n(subgroupLatestCharge),
+        chargeChange: signed(subgroupLatestCharge - subgroupBaseCharge),
+        chargePct: pct(change(subgroupBaseCharge, subgroupLatestCharge)),
+        oocdChange: signed(subgroupLatestOocd - subgroupBaseOocd),
+      },
     }}
   />
 
@@ -1843,6 +1982,14 @@ const quarterComparison = {
     comparable as performance and are not presented as a ranking of it.
   </p>
 
+  <p class="small">
+    The share column gives the force's charges as a percentage of the national figure
+    for that offence group, and the bottom row gives its share of all charges. A share
+    follows the size of a force and the volume of crime recorded in its area. The
+    Metropolitan Police Service charges more offences than Warwickshire for reasons that
+    have nothing to do with how either decides a case.
+  </p>
+
   <form class="controls" id="force-controls" aria-label="Force selector">
     <div class="control">
       <label for="force">Force</label>
@@ -1877,6 +2024,11 @@ const quarterComparison = {
       { key: "group", label: "Offence group" },
       { key: "baseCharge", label: `Charges ${BASELINE}`, numeric: true },
       { key: "latestCharge", label: `Charges ${latestYear}`, numeric: true },
+      {
+        key: "nationalShare",
+        label: `Share of national charges ${latestYear}`,
+        numeric: true,
+      },
       { key: "chargeChange", label: "Change in charges", numeric: true },
       { key: "chargePct", label: "Change in charges, per cent", numeric: true },
       { key: "oocdChange", label: "Change in out of court", numeric: true },
@@ -1885,10 +2037,20 @@ const quarterComparison = {
       group: row.group,
       baseCharge: n(row.baseCharge),
       latestCharge: n(row.latestCharge),
+      nationalShare: row.nationalShare,
       chargeChange: signed(row.chargeChange),
       chargePct: pct(row.chargePct),
       oocdChange: signed(row.oocdChange),
     }))}
+    footer={{
+      group: "All offence groups",
+      baseCharge: n(firstForceTotals.baseCharge),
+      latestCharge: n(firstForceTotals.latestCharge),
+      nationalShare: shareOfTotal(firstForceTotals.latestCharge, totalLatestCharge),
+      chargeChange: signed(firstForceTotals.chargeChange),
+      chargePct: pct(firstForceTotals.chargePct),
+      oocdChange: signed(firstForceTotals.oocdChange),
+    }}
   />
 
   <h3>Every force</h3>
@@ -1896,7 +2058,10 @@ const quarterComparison = {
   <p class="small">
     Ordered by the change in the charge count, which is one measure in one period on
     one count basis. Change the measure or the period and the order changes. A force
-    near the top is not doing better or worse than a force near the bottom.
+    near the top is not doing better or worse than a force near the bottom. The share
+    column gives each force's charges as a percentage of the national figure, so it
+    follows the size of the force and the volume of crime recorded in its area, and the
+    column sums to the bottom row.
   </p>
 
   <DataTable
@@ -1906,6 +2071,11 @@ const quarterComparison = {
       { key: "force", label: "Force" },
       { key: "baseCharge", label: `Charges ${BASELINE}`, numeric: true },
       { key: "latestCharge", label: `Charges ${latestYear}`, numeric: true },
+      {
+        key: "nationalShare",
+        label: `Share of national charges ${latestYear}`,
+        numeric: true,
+      },
       { key: "chargeChange", label: "Change in charges", numeric: true },
       { key: "chargePct", label: "Change, per cent", numeric: true },
       { key: "theftChange", label: "Change in theft charges", numeric: true },
@@ -1915,11 +2085,22 @@ const quarterComparison = {
       force: row.name,
       baseCharge: n(row.baseCharge),
       latestCharge: n(row.latestCharge),
+      nationalShare: shareOfTotal(row.latestCharge, totalLatestCharge),
       chargeChange: signed(row.chargeChange),
       chargePct: pct(row.chargePct),
       theftChange: signed(row.theftChange),
       oocdChange: signed(row.oocdChange),
     }))}
+    footer={{
+      force: `All ${forces.length} forces`,
+      baseCharge: n(forceSummaryTotals.baseCharge),
+      latestCharge: n(forceSummaryTotals.latestCharge),
+      nationalShare: shareOfTotal(forceSummaryTotals.latestCharge, totalLatestCharge),
+      chargeChange: signed(forceSummaryTotals.chargeChange),
+      chargePct: pct(change(forceSummaryTotals.baseCharge, forceSummaryTotals.latestCharge)),
+      theftChange: signed(forceSummaryTotals.theftChange),
+      oocdChange: signed(forceSummaryTotals.oocdChange),
+    }}
   />
 
   {
@@ -2026,6 +2207,11 @@ const quarterComparison = {
       baseline: string;
       latest: string;
       caption: string;
+      /** National charges in the latest year, group by group and in total. */
+      nationalGroupCharge: number[];
+      nationalTotalCharge: number;
+      /** The label on the totals row of the table further down the page. */
+      allForces: string;
       forces: Force[];
     }
 
@@ -2038,6 +2224,7 @@ const quarterComparison = {
       const payload = JSON.parse(node.textContent || "{}") as Payload;
       const bySlug = new Map(payload.forces.map((force) => [force.slug, force]));
       const body = table.querySelector("tbody");
+      const foot = table.querySelector("tfoot");
       // DataTable puts the caption in a paragraph above the scrolling box, not
       // in a <caption> inside the table, and points the table at it with
       // aria-labelledby. Looking for a <caption> element found nothing, so the
@@ -2055,39 +2242,71 @@ const quarterComparison = {
         const value = ((to - from) / from) * 100;
         return `${value >= 0 ? "+" : "−"}${Math.abs(value).toFixed(0)}%`;
       };
+      // The same share the server rendered, to the same one decimal place.
+      const share = (value: number, total: number) =>
+        total === 0 ? "not available" : `${((value / total) * 100).toFixed(1)}%`;
+
+      /** One row of the table: a row header, then the numeric cells. */
+      const row = (heading: string, cells: string[]) => {
+        const tr = document.createElement("tr");
+        const th = document.createElement("th");
+        th.setAttribute("scope", "row");
+        th.textContent = heading;
+        tr.append(th);
+        for (const text of cells) {
+          const td = document.createElement("td");
+          td.className = "numeric";
+          td.textContent = text;
+          tr.append(td);
+        }
+        return tr;
+      };
 
       function draw(slug: string) {
         const force = bySlug.get(slug);
         if (!force || !body) return;
         const rows = force.rows
-          .map((cells, index) => ({ group: payload.groups[index], cells }))
+          .map((cells, index) => ({
+            group: payload.groups[index],
+            national: payload.nationalGroupCharge[index] ?? 0,
+            cells,
+          }))
           .filter(
             (row) => row.cells[0] !== 0 || row.cells[1] !== 0 || row.cells[2] !== row.cells[3]
           );
 
         body.replaceChildren(
-          ...rows.map((row) => {
-            const tr = document.createElement("tr");
-            const th = document.createElement("th");
-            th.setAttribute("scope", "row");
-            th.textContent = row.group;
-            tr.append(th);
-            const [baseCharge, latestCharge, baseOocd, latestOocd] = row.cells;
-            for (const text of [
+          ...rows.map((entry) => {
+            const [baseCharge, latestCharge, baseOocd, latestOocd] = entry.cells;
+            return row(entry.group, [
               n(baseCharge),
               n(latestCharge),
+              share(latestCharge, entry.national),
               signed(latestCharge - baseCharge),
               pct(baseCharge, latestCharge),
               signed(latestOocd - baseOocd),
-            ]) {
-              const td = document.createElement("td");
-              td.className = "numeric";
-              td.textContent = text;
-              tr.append(td);
-            }
-            return tr;
+            ]);
           })
         );
+
+        // The totals row, summed from the rows just drawn, so the bottom row
+        // is the sum of the column above it for this force as well.
+        if (foot) {
+          const total = (index: number) =>
+            rows.reduce((sum, entry) => sum + entry.cells[index], 0);
+          const baseCharge = total(0);
+          const latestCharge = total(1);
+          foot.replaceChildren(
+            row("All offence groups", [
+              n(baseCharge),
+              n(latestCharge),
+              share(latestCharge, payload.nationalTotalCharge),
+              signed(latestCharge - baseCharge),
+              pct(baseCharge, latestCharge),
+              signed(total(3) - total(2)),
+            ])
+          );
+        }
 
         summary!.textContent = `${force.name}, ${payload.baseline} to ${payload.latest}, by offence group.`;
         if (caption) caption.textContent = `${force.name}. ${captionText}`;
