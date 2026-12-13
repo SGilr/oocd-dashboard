@@ -752,3 +752,83 @@ class TestSummingOutAsItReads:
         folded = build_court_outcomes(records, {})
         monkeypatch.setattr(moj, "SUMMED_OUT_DIMENSIONS", frozenset())
         assert build_court_outcomes(self._read(rows), {}) == folded
+
+
+class TestSayingWhatWasFound:
+    """A failed read has to answer the next question, not just raise.
+
+    A refresh is the only run that sees the published files and it takes about
+    a quarter of an hour, so "'view' could not be placed" alone costs a run to
+    learn what 'view' holds.
+    """
+
+    PAGE = [
+        ["Date", "view", "Age / Custody / Offence breakdown", "Sex", "Population"],
+        ["30 June 2026", "Offence", "05: Theft offences", "Male", "1234"],
+        ["30 June 2026", "Offence", "01: Violence against the person", "Female", "234"],
+        ["30 June 2026", "Age", "21-24", "Male", "999"],
+    ]
+
+    def test_the_values_under_an_unplaced_heading_are_shown(self):
+        with pytest.raises(MojFormatError) as caught:
+            read_sheet(iter(self.PAGE), "snapshot_date", "a sheet", Suppression())
+        message = str(caught.value)
+        assert "could not be placed" in message
+        assert "What those columns hold" in message
+        assert "'Offence', 'Age'" in message
+        assert "'05: Theft offences'" in message
+
+    def test_the_count_and_the_dimensions_it_knows_are_not_listed(self):
+        """Population is the count and Sex is a dimension, so neither is asked about."""
+        with pytest.raises(MojFormatError) as caught:
+            read_sheet(iter(self.PAGE), "snapshot_date", "a sheet", Suppression())
+        message = str(caught.value)
+        assert "'Population'" not in message
+        assert "'Sex'" not in message
+
+    def test_only_a_few_values_are_shown(self):
+        rows = [["view", "Sex", "Count"]]
+        rows += [[f"value {index}", "Male", "1"] for index in range(50)]
+        with pytest.raises(MojFormatError) as caught:
+            read_sheet(iter(rows), "calendar_year", "a sheet", Suppression())
+        message = str(caught.value)
+        assert message.count("'value ") == 6
+        assert "'value 6'" not in message
+
+    def test_a_column_that_is_empty_says_so(self):
+        rows = [["view", "Sex", "Count"], ["", "Male", "1"]]
+        with pytest.raises(MojFormatError, match="every cell empty"):
+            read_sheet(iter(rows), "calendar_year", "a sheet", Suppression())
+
+    def test_a_failed_file_lists_its_sheets(self, tmp_path):
+        """Which matters most for an archive, where only one member is wanted."""
+
+        def read_sheets(_path):
+            yield "sentence_outcomes_obo_new", [["view", "Sex", "Count"], ["x", "Male", "1"]]
+            yield "outcomes_obo_new", [["Sex", "Count"], ["Male", "1"]]
+
+        (tmp_path / "outcomes-by-offence-csvs.zip").write_bytes(b"")
+        entries = [
+            {
+                "filename": "outcomes-by-offence-csvs.zip",
+                "kind": KIND_CJSQ_OUTCOMES_BY_OFFENCE,
+                "period_kind": "year_ending_june",
+                "tables": [],
+            }
+        ]
+        with pytest.raises(MojFormatError) as caught:
+            moj.process(entries, tmp_path, read_sheets)
+        message = str(caught.value)
+        assert "sentence_outcomes_obo_new" in message
+        assert "outcomes-by-offence-csvs.zip holds: " in message
+        assert "outcomes_obo_new" in message
+
+
+class TestSpellingsFoundInDecember2026:
+    """Headings the published files turned out to carry."""
+
+    def test_remand_custody_type_is_the_remand_type(self):
+        assert moj.DIMENSION_BY_HEADER[moj.key("Remand custody type")] == "remand_type"
+
+    def test_population_is_the_count(self):
+        assert moj.DIMENSION_BY_HEADER[moj.key("Population")] == "count"

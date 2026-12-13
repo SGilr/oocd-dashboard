@@ -86,6 +86,20 @@ class MojFormatError(ValueError):
     """
 
 
+class UnplacedColumns(MojFormatError):
+    """Column headings this reader could not place, and where they were.
+
+    The indices travel with the message so the caller, which has the rows and
+    the heading does not, can say what those columns actually hold. A heading
+    such as 'view' means nothing on its own and everything once its values are
+    seen.
+    """
+
+    def __init__(self, message: str, columns: list[tuple[int, str]]):
+        super().__init__(message)
+        self.columns = columns
+
+
 # ---------------------------------------------------------------------------
 # Header vocabulary
 # ---------------------------------------------------------------------------
@@ -118,13 +132,22 @@ DIMENSION_SYNONYMS: dict[str, tuple[str, ...]] = {
         "custodial sentence length", "sentence length", "sentence length band",
         "custodial sentence length band", "sentence length group",
     ),
-    "remand_type": ("remand type", "type of remand", "custody type", "remand status"),
+    "remand_type": (
+        "remand type", "type of remand", "custody type", "remand status",
+        # Table 2.A.8 and table 2.Q.7, as published in December 2026.
+        "remand custody type",
+    ),
     "establishment": ("establishment", "prison", "establishment name"),
     "measure": (
         "measure", "outcome", "outcome of proceedings", "disposal",
         "sentence outcome", "measure name",
     ),
-    "count": ("count", "value", "number", "frequency", "total", "offenders", "defendants"),
+    "count": (
+        "count", "value", "number", "frequency", "total", "offenders",
+        "defendants",
+        # The prison population data tool's own name for its figure.
+        "population",
+    ),
 }
 
 DIMENSION_BY_HEADER = {
@@ -417,7 +440,7 @@ def classify_headers(
     dimensions: dict[int, str] = {}
     periods: dict[int, tuple[str, str]] = {}
     count_index: int | None = None
-    unknown: list[str] = []
+    unknown: list[tuple[int, str]] = []
 
     for index, header in enumerate(headers):
         text = text_of(header).strip()
@@ -434,20 +457,57 @@ def classify_headers(
         if parsed:
             periods[index] = parsed
             continue
-        unknown.append(text)
+        unknown.append((index, text))
 
     if unknown:
-        raise MojFormatError(
+        raise UnplacedColumns(
             f"{where}: {len(unknown)} column heading(s) could not be placed: "
-            + "; ".join(repr(item) for item in unknown)
+            + "; ".join(repr(text) for _, text in unknown)
             + ". Every column has to be a dimension this reader knows, a "
             "period, or the count. Add the spelling to DIMENSION_SYNONYMS in "
             "etl/moj.py if it is a dimension already read here, and work out "
-            "what the column means before adding anything else."
+            "what the column means before adding anything else.",
+            unknown,
         )
     if not dimensions and not periods:
         raise MojFormatError(f"{where}: no column headings were found at all.")
     return dimensions, periods, count_index
+
+
+def _what_those_columns_hold(
+    rows, columns: list[tuple[int, str]], depth: int = 200, show: int = 6
+) -> str:
+    """A few of the values under each heading that could not be placed.
+
+    Read from the rows that follow the heading, which the caller has not
+    consumed yet. Nothing here can fail the build any harder than it has
+    already failed, so a file too broken to read past its heading row says so
+    and the original message stands.
+    """
+    seen: dict[str, list[str]] = {text: [] for _, text in columns}
+    try:
+        for row_number, row in enumerate(rows):
+            if row_number >= depth:
+                break
+            cells = list(row)
+            for index, text in columns:
+                if index >= len(cells):
+                    continue
+                value = text_of(cells[index]).strip()
+                if value and value not in seen[text] and len(seen[text]) < show:
+                    seen[text].append(value)
+    except Exception as error:  # noqa: BLE001 - a diagnostic, not a decision
+        return f"\n\nThe rows under those headings could not be read either: {error}"
+
+    lines = [
+        f"  {text!r}: " + (", ".join(repr(value) for value in values) or "every cell empty")
+        for _, text in columns
+        for values in [seen[text]]
+    ]
+    return (
+        f"\n\nWhat those columns hold, from the first {depth} rows:\n"
+        + "\n".join(lines)
+    )
 
 
 def read_sheet(
@@ -484,7 +544,15 @@ def read_sheet(
             + "; ".join(repr([text_of(cell) for cell in row][:6]) for row in opening)
         )
 
-    dimensions, periods, count_index = classify_headers(headers, period_kind, where)
+    try:
+        dimensions, periods, count_index = classify_headers(headers, period_kind, where)
+    except UnplacedColumns as error:
+        # The rows are here and the vocabulary is not, so this is the only
+        # place that can say what the unknown columns hold. A refresh is the
+        # only run that sees these files and it takes a quarter of an hour, so
+        # the failure answers the next question rather than leaving it.
+        raise MojFormatError(str(error) + _what_those_columns_hold(iterator, error.columns))
+
     order = [dimensions[index] for index in sorted(dimensions)]
     summed_out = [name for name in order if name in SUMMED_OUT_DIMENSIONS]
 
@@ -842,6 +910,24 @@ def _admission_kinds_for(sheet_name: str) -> tuple[str, ...]:
     )
 
 
+def _what_the_file_holds(read_sheets, path: Path) -> str:
+    """Every sheet or archive member in a file, for a failure message.
+
+    A workbook that fails on its first sheet says nothing about the rest of
+    itself, and the archives the Ministry publishes hold several tables where
+    only one is wanted. Reading the names again costs a second open of a file
+    that has already failed, which is nothing next to the quarter of an hour a
+    refresh takes to say so.
+    """
+    if not path.exists():
+        return ""
+    try:
+        names = [str(name) for name, _ in read_sheets(path)]
+    except Exception as error:  # noqa: BLE001 - a diagnostic, not a decision
+        return f"\n\n{path.name}: its sheets could not be listed either: {error}"
+    return f"\n\n{path.name} holds: {', '.join(names) or 'no sheet at all'}."
+
+
 def _read_file(
     entry: dict,
     raw_dir: Path,
@@ -938,7 +1024,9 @@ def process(entries: list[dict], raw_dir: Path, read_sheets) -> tuple[dict[str, 
                 )
             )
         except MojFormatError as error:
-            problems.append(str(error))
+            problems.append(
+                str(error) + _what_the_file_holds(read_sheets, raw_dir / entry["filename"])
+            )
 
     if problems:
         # Every file that failed, not the first of them. A quarterly refresh
