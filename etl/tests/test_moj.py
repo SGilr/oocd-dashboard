@@ -32,10 +32,12 @@ from moj import (  # noqa: E402
     sheets_wanted,
 )
 from moj_sources import (  # noqa: E402
+    KIND_CJSQ_OUTCOMES_BY_OFFENCE,
     KIND_OMSQ_RECEPTIONS_ANNUAL,
+    MATCHED,
     MOJ_SOURCES,
     discover,
-    link_titles,
+    explain,
     matches_table,
     table_key,
 )
@@ -348,11 +350,41 @@ class TestDiscovery:
         html = '<a href="/receptions-2025.pdf">Prison receptions 2025</a>'
         assert discover(html, source) == []
 
-    def test_every_data_file_title_is_listed_for_the_error_report(self):
+    def test_the_cjsq_csv_is_taken_and_the_tool_beside_it_is_not(self):
+        """The page carries the tool, the data behind it, and both archives."""
+        source = _source(KIND_CJSQ_OUTCOMES_BY_OFFENCE)
         html = (
-            '<a href="/one.ods">Prison receptions 2025</a>'
-            '<a href="/two.csv">Outcomes by offence data</a>'
+            '<a href="/a.xlsx">Outcomes by Offence data tool: June 2026</a>'
+            '<a href="/b.csv">Data behind interactive tools: Outcomes by '
+            'Offence June 2026 (csv)</a>'
+            '<a href="/c.csv">Data behind interactive tools: Outcomes by '
+            'offence 2010-2016</a>'
+            '<a href="/d.xlsx">Outcomes by Offence data tool: 2010 to 2016</a>'
         )
-        titles = link_titles(html)
-        assert "Prison receptions 2025" in titles
-        assert "Outcomes by offence data" in titles
+        found = discover(html, source)
+        assert [asset.filename for asset in found] == ["b.csv"]
+
+    def test_the_report_gives_a_reason_for_every_file_passed_over(self):
+        """A listing of titles says nothing matched, not which test failed."""
+        source = _source(KIND_CJSQ_OUTCOMES_BY_OFFENCE)
+        html = (
+            '<a href="/a.xlsx">Outcomes by Offence data tool: June 2026</a>'
+            '<a href="/b.csv">Data behind interactive tools: Outcomes by '
+            'Offence June 2026 (csv)</a>'
+            '<a href="/c.csv">Data behind interactive tools: Outcomes by '
+            'offence 2010-2016</a>'
+            '<a href="/e.csv">Remands data tool: June 2026</a>'
+        )
+        verdicts = {c.filename: c.verdict for c in explain(html, source)}
+        assert verdicts["b.csv"] == MATCHED
+        assert ".xlsx is not a format this source takes" in verdicts["a.xlsx"]
+        assert '"2010"' in verdicts["c.csv"]
+        assert "no match for" in verdicts["e.csv"]
+
+    def test_the_report_covers_a_page_where_nothing_matched(self):
+        source = _source(KIND_OMSQ_RECEPTIONS_ANNUAL)
+        html = '<a href="/one.ods">Prison releases 2025</a>'
+        candidates = explain(html, source)
+        assert len(candidates) == 1
+        assert candidates[0].verdict != MATCHED
+        assert discover(html, source) == []

@@ -96,7 +96,10 @@ MOJ_SOURCES: tuple[MojSource, ...] = (
             "https://www.gov.uk/government/statistics/"
             "criminal-justice-statistics-quarterly-june-2026"
         ),
-        title_patterns=_patterns(r"outcomes\s+by\s+offence", r"\bdata\b"),
+        title_patterns=_patterns(
+            r"data\s+behind\s+interactive\s+tools",
+            r"outcomes\s+by\s+offence",
+        ),
         excludes=CJSQ_EXCLUDES,
         extensions=(".csv", ".zip"),
         description=(
@@ -203,18 +206,35 @@ def matches_table(sheet_name: object, wanted: str) -> bool:
     return table_key(wanted) in table_key(sheet_name)
 
 
-def discover(html: str, source: MojSource) -> list[MojAsset]:
-    """Every file on one publication page that matches one source descriptor.
+MATCHED = "matched"
 
-    Pure over the HTML. Returns matches only; what was passed over is reported
-    by fetch.py from the full link list, so a page that changes its wording
-    shows up as "nothing matched" with the titles that were there.
+
+@dataclass(frozen=True)
+class MojCandidate:
+    """One data file on a publication page, and why it was taken or passed over.
+
+    Every file is reported, including those this source's extensions rule out,
+    because the usual reason a descriptor stops matching is that the publisher
+    moved the series from one file format to another.
+    """
+
+    title: str
+    filename: str
+    url: str
+    verdict: str
+
+
+def _candidates(html: str, source: MojSource) -> list[MojCandidate]:
+    """Judge every data file on the page against one descriptor.
+
+    One pass, used by both discover and explain, so the report can never
+    disagree with the selection it is explaining.
     """
     from bs4 import BeautifulSoup
 
     soup = BeautifulSoup(html, "lxml")
     seen: set[str] = set()
-    matched: list[MojAsset] = []
+    judged: list[MojCandidate] = []
 
     for anchor in soup.find_all("a", href=True):
         href = anchor["href"].strip()
@@ -222,45 +242,73 @@ def discover(html: str, source: MojSource) -> list[MojAsset]:
             continue
         url = urljoin(source.landing_page, href)
         path = urlparse(url).path
-        if not path.lower().endswith(tuple(source.extensions)):
+        if not path.lower().endswith(DATA_EXTENSIONS):
             continue
         if url in seen:
             continue
         seen.add(url)
 
         title = re.sub(r"\s+", " ", anchor.get_text(" ", strip=True))
-        haystack = f"{title} {Path(path).name}"
+        filename = Path(path).name
+        haystack = f"{title} {filename}"
         lowered = haystack.lower()
 
-        excluded = next((why for token, why in source.excludes if token in lowered), None)
-        if excluded:
-            continue
-        if not all(pattern.search(haystack) for pattern in source.title_patterns):
-            continue
+        suffix = Path(path.lower()).suffix
+        excluded = next((pair for pair in source.excludes if pair[0] in lowered), None)
+        unmatched = [
+            pattern.pattern
+            for pattern in source.title_patterns
+            if not pattern.search(haystack)
+        ]
 
-        matched.append(
-            MojAsset(
-                kind=source.kind,
-                url=url,
-                title=title or Path(path).name,
-                filename=Path(path).name,
-                landing_page=source.landing_page,
-                reason=source.description,
-                tables=source.tables,
+        if suffix not in source.extensions:
+            verdict = (
+                f"{suffix} is not a format this source takes "
+                f"({', '.join(source.extensions)})"
             )
+        elif excluded is not None:
+            verdict = f'the word "{excluded[0]}" rules it out: {excluded[1]}'
+        elif unmatched:
+            verdict = "no match for " + ", ".join(unmatched)
+        else:
+            verdict = MATCHED
+
+        judged.append(
+            MojCandidate(title=title or filename, filename=filename, url=url, verdict=verdict)
         )
 
-    return matched
+    return judged
 
 
-def link_titles(html: str) -> list[str]:
-    """Every data file title on a page, for the report when nothing matched."""
-    from bs4 import BeautifulSoup
+def discover(html: str, source: MojSource) -> list[MojAsset]:
+    """Every file on one publication page that matches one source descriptor.
 
-    soup = BeautifulSoup(html, "lxml")
-    titles: list[str] = []
-    for anchor in soup.find_all("a", href=True):
-        path = urlparse(urljoin("https://www.gov.uk/", anchor["href"])).path
-        if path.lower().endswith(DATA_EXTENSIONS):
-            titles.append(re.sub(r"\s+", " ", anchor.get_text(" ", strip=True)))
-    return titles
+    Pure over the HTML. Returns matches only; what was passed over, and the
+    test each one failed, is reported by explain below, so a page that changes
+    its wording shows up as "nothing matched" with the reason beside every
+    file that was there.
+    """
+    return [
+        MojAsset(
+            kind=source.kind,
+            url=candidate.url,
+            title=candidate.title,
+            filename=candidate.filename,
+            landing_page=source.landing_page,
+            reason=source.description,
+            tables=source.tables,
+        )
+        for candidate in _candidates(html, source)
+        if candidate.verdict == MATCHED
+    ]
+
+
+def explain(html: str, source: MojSource) -> list[MojCandidate]:
+    """Every data file on the page with the verdict this descriptor gave it.
+
+    This is what a failed discovery prints. Listing the titles alone says that
+    none of them matched but not which test they failed, and the difference
+    between a reworded title, a new file format and an exclusion catching more
+    than it should is the whole of the fix.
+    """
+    return _candidates(html, source)
