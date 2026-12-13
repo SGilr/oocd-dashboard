@@ -49,10 +49,16 @@ class MojSource:
 
     kind: str
     landing_page: str
-    #: Every pattern must match the link title for the file to be taken. A
-    #: single loose pattern picks up neighbours: the CJSQ page lists a data
-    #: tool, the data behind it, and an archive of the same thing for earlier
-    #: years, and all three say "outcomes by offence".
+    #: Every pattern must match for the file to be taken, against the title
+    #: and filename reduced to lower case words by _searchable below. Write
+    #: them with single spaces: the thing being matched is usually a filename
+    #: such as outcomes-by-offence-csvs.zip, and a pattern spelled for prose
+    #: matches none of them.
+    #:
+    #: A single loose pattern picks up neighbours. The CJSQ page lists a data
+    #: tool, the data behind it, and an archive of both for earlier years, and
+    #: all of them say "outcomes by offence"; the receptions page carries the
+    #: year and the quarter under almost the same name.
     title_patterns: tuple[re.Pattern[str], ...]
     #: A token in a title that rules the file out whatever else it says.
     excludes: tuple[tuple[str, str], ...]
@@ -96,10 +102,7 @@ MOJ_SOURCES: tuple[MojSource, ...] = (
             "https://www.gov.uk/government/statistics/"
             "criminal-justice-statistics-quarterly-june-2026"
         ),
-        title_patterns=_patterns(
-            r"data\s+behind\s+interactive\s+tools",
-            r"outcomes\s+by\s+offence",
-        ),
+        title_patterns=_patterns(r"outcomes by offence"),
         excludes=CJSQ_EXCLUDES,
         extensions=(".csv", ".zip"),
         description=(
@@ -120,7 +123,7 @@ MOJ_SOURCES: tuple[MojSource, ...] = (
             "https://www.gov.uk/government/statistics/"
             "offender-management-statistics-quarterly-october-to-december-2025"
         ),
-        title_patterns=_patterns(r"reception", r"\b2025\b"),
+        title_patterns=_patterns(r"receptions 2025"),
         excludes=OMSQ_EXCLUDES,
         extensions=(".ods", ".xlsx"),
         description=(
@@ -137,7 +140,7 @@ MOJ_SOURCES: tuple[MojSource, ...] = (
             "https://www.gov.uk/government/statistics/"
             "offender-management-statistics-quarterly-april-to-june-2026"
         ),
-        title_patterns=_patterns(r"reception", r"\b2026\b"),
+        title_patterns=_patterns(r"receptions [a-z]+ to [a-z]+ 2026"),
         excludes=OMSQ_EXCLUDES,
         extensions=(".ods", ".xlsx"),
         description=(
@@ -153,7 +156,7 @@ MOJ_SOURCES: tuple[MojSource, ...] = (
             "https://www.gov.uk/government/statistics/"
             "offender-management-statistics-quarterly-april-to-june-2026"
         ),
-        title_patterns=_patterns(r"population", r"\b(tool|data)\b"),
+        title_patterns=_patterns(r"population data tool"),
         excludes=OMSQ_EXCLUDES,
         extensions=(".ods", ".xlsx", ".zip"),
         description=(
@@ -194,6 +197,19 @@ def table_key(name: object) -> str:
     so they are dropped and the rest is compared in lower case.
     """
     return re.sub(r"[^a-z0-9]+", "", str(name).lower())
+
+
+def _searchable(text: str) -> str:
+    """Title and filename reduced to lower case words.
+
+    Most links on these pages carry no prose at all: the text available to a
+    matcher is outcomes-by-offence-csvs.zip or Prison_Population_data_tool_
+    2026-09-30.xlsx. Hyphens, underscores and dots are separators rather than
+    meaning, exactly as they are in a sheet name, so they are turned into
+    spaces and the rest is matched in lower case. A descriptor can then be
+    written in readable words and still match a filename.
+    """
+    return re.sub(r"[^a-z0-9]+", " ", str(text).lower()).strip()
 
 
 def matches_table(sheet_name: object, wanted: str) -> bool:
@@ -250,11 +266,10 @@ def _candidates(html: str, source: MojSource) -> list[MojCandidate]:
 
         title = re.sub(r"\s+", " ", anchor.get_text(" ", strip=True))
         filename = Path(path).name
-        haystack = f"{title} {filename}"
-        lowered = haystack.lower()
+        haystack = _searchable(f"{title} {filename}")
 
         suffix = Path(path.lower()).suffix
-        excluded = next((pair for pair in source.excludes if pair[0] in lowered), None)
+        excluded = next((pair for pair in source.excludes if pair[0] in haystack), None)
         unmatched = [
             pattern.pattern
             for pattern in source.title_patterns

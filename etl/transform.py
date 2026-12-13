@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import io
 import sys
 from collections import defaultdict
 from datetime import datetime, timezone
@@ -597,6 +598,9 @@ def _sheets_of(path: Path) -> Iterator[tuple[str, Iterator[list[object]]]]:
     if path.suffix.lower() == ".csv":
         yield path.stem, read_csv_rows(path)
         return
+    if path.suffix.lower() == ".zip":
+        yield from _csv_sheets_of_zip(path)
+        return
     from openpyxl import load_workbook
 
     workbook = load_workbook(path, read_only=True, data_only=True)
@@ -605,6 +609,33 @@ def _sheets_of(path: Path) -> Iterator[tuple[str, Iterator[list[object]]]]:
             yield sheet.title, _rows_of_sheet(sheet)
     finally:
         workbook.close()
+
+
+def _csv_sheets_of_zip(path: Path) -> Iterator[tuple[str, Iterator[list[object]]]]:
+    """Each CSV inside an archive, as a sheet named after the member.
+
+    The Criminal Justice Statistics data behind the interactive tools is
+    published as a zip of CSVs rather than as one file. Treating each member as
+    a sheet means the reader above it does not have to know the difference, and
+    an archive that starts carrying more than one table fails where a sheet is
+    chosen, naming the members, rather than quietly reading the first.
+    """
+    import zipfile
+
+    with zipfile.ZipFile(path) as archive:
+        members = [
+            name
+            for name in archive.namelist()
+            if name.lower().endswith(".csv") and not name.startswith("__MACOSX/")
+        ]
+        if not members:
+            raise ValueError(
+                f"{path.name} holds no CSV: {', '.join(archive.namelist()) or 'it is empty'}"
+            )
+        for name in members:
+            with archive.open(name) as handle:
+                text = io.TextIOWrapper(handle, encoding="utf-8-sig", newline="")
+                yield Path(name).stem, [row for row in csv.reader(text)]
 
 
 def _rows_of_sheet(sheet) -> Iterator[list[object]]:
