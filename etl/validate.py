@@ -1168,6 +1168,47 @@ def check_moj_reconciliation(tables: dict, manifest: dict, report: Report) -> No
         )
 
 
+#: The court measures the charges page draws as steps. A measure with no
+#: rows is a step the page can only label "not published".
+MOJ_COURT_MEASURES_DRAWN = (
+    "proceeded_against",
+    "convicted",
+    "immediate_custody",
+    "custody_12_months_or_less",
+)
+
+
+def check_moj_court_measures(tables: dict, report: Report) -> None:
+    """Every court measure the page draws has rows to draw.
+
+    The Ministry publishes the outcomes archive as three tables, and the one
+    this pipeline reads carries the counts rather than the sentence lengths. A
+    measure that is missing is not a failure of the build: the page says "not
+    published" where a figure is absent, which is the truth. It is flagged
+    here so that a step quietly emptying is something a person has to look at
+    before publishing rather than something a reader finds.
+    """
+    table = tables.get("moj_court_outcomes")
+    if not table or not table.get("rows"):
+        return
+    present = {row["measure"] for row in table["rows"]}
+    missing = [name for name in MOJ_COURT_MEASURES_DRAWN if name not in present]
+    if missing:
+        report.flag(
+            "moj_court_measures",
+            f"The charges page draws {len(missing)} measure(s) that the "
+            f"derived table does not carry: {', '.join(missing)}. The steps "
+            "will read \"not published\". Check which table of the outcomes "
+            "archive carries them before publishing.",
+        )
+        return
+    report.note(
+        "moj_court_measures",
+        f"All {len(MOJ_COURT_MEASURES_DRAWN)} court measures the page draws "
+        "are in the derived table.",
+    )
+
+
 def check_provenance(manifest: dict, report: Report) -> None:
     provenance = manifest.get("provenance")
     if provenance == "home_office_open_data":
@@ -1283,6 +1324,7 @@ def main() -> int:
     check_annotations(report, args.check_urls)
     check_reconciliation(tables, manifest, report)
     check_moj_reconciliation(tables, manifest, report)
+    check_moj_court_measures(tables, report)
 
     payload = {
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),

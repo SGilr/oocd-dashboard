@@ -118,10 +118,35 @@ are.
 
 The outcomes by offence extract from Criminal Justice Statistics Quarterly
 gives defendants proceeded against, convicted, sentenced and sentenced to
-immediate custody, by offence and by custodial sentence length band. It is
-published as a zip of CSV files, the data behind the interactive tool rather
-than the tool itself, because the tool holds its figures in a Power Pivot model
-that cannot be read back from the file we keep.
+immediate custody, by offence. It is published as a zip of CSV files, the data
+behind the interactive tool rather than the tool itself, because the tool holds
+its figures in a Power Pivot model that cannot be read back from the file we
+keep.
+
+The archive holds three tables: prosecutions, convictions and sentences;
+sentence outcomes, which breaks the sentences down by type and by custodial
+sentence length; and compensation. One of them is read, the first, because the
+three count the same defendants and adding two of them together would count
+each defendant twice. The table that is read publishes a column for each
+count rather than a column naming the measure, and it carries the figures by
+police force area, month, age, ethnicity and defendant type as well. Those five
+are read and added together rather than skipped, because a published table
+carries both the parts and the total and dropping the total is the only thing
+standing between the site and a doubled figure. Nothing on the site is broken
+down by any of them: the court figures here are national and annual, and the
+counts include defendants of every type, companies among them, as the published
+totals do. Two kinds of column are skipped, each named in
+`etl/moj_sources.py` with its reason: the tool's own filter flags, which say
+which rows each of its views shows rather than counting anything, and figures
+the tool has already worked out from the counts beside them, such as the
+average custodial sentence length. An average cannot be added to another
+average and a sum of money is not a count of defendants.
+
+The custodial sentence length bands are in the sentence outcomes table rather
+than in the one read here, so the count of sentences of twelve months or less
+is not in the current extract. The site says "not published" where that figure
+would be, and the validation report flags it, rather than showing a nought: no
+file in the manifest supports a nought there.
 
 Two tables from Offender management statistics quarterly give first receptions
 into prison: table 2.A.8 for remand receptions and table 2.A.12 for receptions
@@ -132,6 +157,13 @@ The prison population data tool extract gives the population held on one day by
 establishment, sex and offence group. The workbook holds a pivot table and the
 sheet of data behind it, and that sheet is the one read, because a pivot is a
 view of figures held elsewhere in the file and cannot be read back from it.
+That sheet holds every view the pivot offers, one after another, with a column
+naming the view each row belongs to and a single breakdown column whose meaning
+follows from the view: age band in the view that breaks down by age band,
+offence group in the view that breaks down by offence group. Only the rows of
+the view by establishment, sex and offence group are read. The views are the
+same prisoners counted several ways, so a reader that took them all would count
+the prison once per view.
 
 The extract requires exactly one file to match each publication. If a landing
 page offers two candidates, or none, the run stops and prints every data file on
@@ -148,10 +180,11 @@ Theft is offence group "04: Theft offences" as published. Shoplifting is offence
 part of theft everywhere on the page and is never added to it.
 
 Custody of twelve months or less is sentence length bands 01 to 08 as published.
-That band breakdown exists only in the court data. Prison receptions and the
-prison population are published by offence group, with no sentence length split
-and no separate shoplifting figure, which is why the prison steps are drawn for
-theft and not for shoplifting.
+That band breakdown exists only in the court data, and within it only in the
+sentence outcomes table, which is not the table read here. Prison receptions and
+the prison population are published by offence group, with no sentence length
+split and no separate shoplifting figure, which is why the prison steps are
+drawn for theft and not for shoplifting.
 
 ### Differences in period and unit
 

@@ -30,7 +30,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from common import text_of, to_int  # noqa: E402
-from moj_sources import matches_table  # noqa: E402
+from moj_sources import SOURCES_BY_KIND, StackedViews, matches_table  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # Definitions, fixed by the brief and repeated on the site
@@ -110,6 +110,19 @@ def key(value: object) -> str:
     return re.sub(r"[^a-z0-9]+", " ", text_of(value).lower()).strip()
 
 
+#: Two column names that are not dimensions of the data but of the file.
+#:
+#: The prison population data tool publishes one long sheet behind several
+#: pivot views. Every row carries the view it belongs to, and one column holds
+#: that view's breakdown: age band in the view that breaks down by age band,
+#: offence group in the view that breaks down by offence group. The views are
+#: the same prisoners counted several ways, so adding two of them together
+#: counts the prison twice. The reader therefore keeps the rows of one named
+#: view and reads its breakdown column as the dimension that view names. See
+#: StackedViews and `views` in etl/moj_sources.py.
+VIEW_COLUMN = "view"
+BREAKDOWN_COLUMN = "breakdown"
+
 #: Each dimension, and every spelling seen or plausibly used for it. A header
 #: outside this vocabulary stops the build rather than being ignored, because
 #: an ignored column is how a breakdown silently becomes a total.
@@ -117,9 +130,17 @@ DIMENSION_SYNONYMS: dict[str, tuple[str, ...]] = {
     "period": (
         "year", "year ending", "12 months ending", "period", "time period",
         "quarter", "year and quarter", "date", "as at", "snapshot date",
+        # Outcomes by offence, December 2026: the column is headed "Year
+        # ending June" and each cell reads "Year ending June 2017".
+        "year ending june",
     ),
     "sex": ("sex", "gender", "sex of offender", "sex of prisoner"),
-    "age_group": ("age group", "age", "age band", "age group of offender"),
+    # "Age range" is the outcomes archive's spelling. Its bands changed in
+    # 2017 and it publishes both, as "06: 25+ (prior to 2017)" and "07: 25 to
+    # 29 (2017 onwards)". The series below sum age out, so the two never meet.
+    "age_group": (
+        "age group", "age", "age band", "age group of offender", "age range",
+    ),
     "offence_group": (
         "offence group", "offence type", "offence group description",
         "offence group name",
@@ -127,6 +148,11 @@ DIMENSION_SYNONYMS: dict[str, tuple[str, ...]] = {
     "offence": (
         "offence", "detailed offence", "offence description", "offence code",
         "offence and description",
+        # The outcomes archive names the offence by its Home Office code and
+        # description in one cell: "04910 - Other stealing and unauthorised
+        # taking". The shoplifting test reads the description, so the code in
+        # front of it changes nothing.
+        "ho offence code",
     ),
     "sentence_band": (
         "custodial sentence length", "sentence length", "sentence length band",
@@ -138,9 +164,24 @@ DIMENSION_SYNONYMS: dict[str, tuple[str, ...]] = {
         "remand custody type",
     ),
     "establishment": ("establishment", "prison", "establishment name"),
+    # Published by the outcomes archive. None of the three series reads the
+    # value of any of these: the court panels are national, by offence set and
+    # sex. They are read and summed out, which is not the same as ignored, and
+    # the reason is under SUMMED_OUT_DIMENSIONS.
+    "force": ("police force area", "police force", "force area", "force"),
+    "month": ("month",),
+    "ethnicity": ("ethnicity",),
+    "ethnicity_detailed": ("detailed ethnicity",),
+    "defendant_type": ("defendant type",),
     "measure": (
         "measure", "outcome", "outcome of proceedings", "disposal",
         "sentence outcome", "measure name",
+    ),
+    VIEW_COLUMN: ("view",),
+    BREAKDOWN_COLUMN: (
+        # As the prison population data tool heads it, in the edition of 30
+        # September 2026: "Age / Custody / Offence / Ethnicity breakdown".
+        "age custody offence ethnicity breakdown", "breakdown",
     ),
     "count": (
         "count", "value", "number", "frequency", "total", "offenders",
@@ -173,7 +214,22 @@ DIMENSION_BY_HEADER = {
 #: holding its cells apart again; read one of these by value in a series below
 #: and the value will be one of the two words under this comment rather than
 #: the name of a prison.
-SUMMED_OUT_DIMENSIONS = frozenset({"age_group", "establishment"})
+SUMMED_OUT_DIMENSIONS = frozenset(
+    {
+        "age_group",
+        "establishment",
+        # The outcomes archive is published by force, month, ethnicity and
+        # defendant type as well. The court panels are national and annual,
+        # so all four are summed out. Police force area is the one worth
+        # knowing about: the file carries it, so a force level court series
+        # is possible, and nothing on the site claims one today.
+        "force",
+        "month",
+        "ethnicity",
+        "ethnicity_detailed",
+        "defendant_type",
+    }
+)
 
 #: What a summed out dimension's value becomes. Only is_total() is ever asked
 #: of either, and each answers the way the cells behind it did.
@@ -426,11 +482,20 @@ class Record:
 
 
 def classify_headers(
-    headers: list[object], period_kind: str, where: str
-) -> tuple[dict[int, str], dict[int, tuple[str, str]], int | None]:
-    """Place every column: a dimension, a period, the count, or an error.
+    headers: list[object], period_kind: str, where: str, ignore: tuple[str, ...] = ()
+) -> tuple[dict[int, str], dict[int, tuple[str, str]], int | None, dict[int, str]]:
+    """Place every column: a dimension, a period, the count, a measure, or an error.
 
-    Returns (dimensions by index, periods by index, count index).
+    Returns (dimensions by index, periods by index, count index, measures by
+    index, as the file heads them). A measure column is a count under the name
+    of what it counts: the outcomes archive heads one column "Proceeded
+    against" and the next "Convicted" rather than carrying a measure column
+    and one count.
+
+    `ignore` names columns this source publishes that are not data: the
+    outcomes tool's own filter flags, and averages it has already worked out.
+    Each is named in etl/moj_sources.py with its reason, because the whole
+    point of the rule below is that nothing is skipped quietly.
 
     A column this vocabulary does not know stops the build. That is the whole
     point: a published table that gains a column, or renames one, changes what
@@ -440,11 +505,15 @@ def classify_headers(
     dimensions: dict[int, str] = {}
     periods: dict[int, tuple[str, str]] = {}
     count_index: int | None = None
+    measures: dict[int, str] = {}
     unknown: list[tuple[int, str]] = []
+    ignored = {key(name) for name in ignore}
 
     for index, header in enumerate(headers):
         text = text_of(header).strip()
         if not text:
+            continue
+        if key(text) in ignored:
             continue
         name = DIMENSION_BY_HEADER.get(key(text))
         if name == "count":
@@ -452,6 +521,13 @@ def classify_headers(
             continue
         if name:
             dimensions[index] = name
+            continue
+        if key(text) in MEASURE_SYNONYMS:
+            # The published heading, not our name for it. Every series below
+            # reads the measure from the row and normalises it there, so a
+            # measure column and a measure column heading reach them by the
+            # same path and an unused measure is reported the same way.
+            measures[index] = text
             continue
         parsed = parse_period(text, period_kind)
         if parsed:
@@ -471,7 +547,25 @@ def classify_headers(
         )
     if not dimensions and not periods:
         raise MojFormatError(f"{where}: no column headings were found at all.")
-    return dimensions, periods, count_index
+    if measures and count_index is not None:
+        raise MojFormatError(
+            f"{where}: the sheet has both a count column and "
+            f"{len(measures)} column(s) named after a measure. One of them is "
+            "counting something this reader cannot name, and adding the two "
+            "together would double the figure."
+        )
+    if measures and periods:
+        raise MojFormatError(
+            f"{where}: the sheet has periods across the top and "
+            f"{len(measures)} column(s) named after a measure. A cell cannot "
+            "be in both at once."
+        )
+    if measures and "measure" in dimensions.values():
+        raise MojFormatError(
+            f"{where}: the sheet has a measure column and "
+            f"{len(measures)} column(s) named after a measure."
+        )
+    return dimensions, periods, count_index, measures
 
 
 def _what_those_columns_hold(
@@ -511,15 +605,25 @@ def _what_those_columns_hold(
 
 
 def read_sheet(
-    rows, period_kind: str, where: str, suppression: Suppression
+    rows,
+    period_kind: str,
+    where: str,
+    suppression: Suppression,
+    views: StackedViews | None = None,
+    ignore: tuple[str, ...] = (),
 ) -> list[Record]:
-    """One sheet as records, in either published shape.
+    """One sheet as records, in any of the three published shapes.
 
-    The Ministry publishes both shapes. The Criminal Justice CSVs are long: one
-    row per combination, with a count column. The prison tables are matrices:
-    dimensions down the left, periods across the top. Which one a sheet is
-    follows from whether it has a count column, not from which file it came
-    from, so an edition that changes shape is read rather than mis-read.
+    The Ministry publishes all three. A long sheet has one row per combination
+    and a count column. A matrix has dimensions down the left and periods
+    across the top. A sheet of measure columns has one row per combination and
+    a column per measure, headed with what it counts. Which one a sheet is
+    follows from its headings rather than from which file it came from, so an
+    edition that changes shape is read rather than mis-read.
+
+    `views` reads one view of a sheet that stacks several; `ignore` names the
+    columns this source publishes that are not data. Both are declared in
+    etl/moj_sources.py.
 
     The sheet is read a row at a time and cells that share a period and every
     dimension this reader keeps are added together as they are read, so a
@@ -545,7 +649,9 @@ def read_sheet(
         )
 
     try:
-        dimensions, periods, count_index = classify_headers(headers, period_kind, where)
+        dimensions, periods, count_index, measures = classify_headers(
+            headers, period_kind, where, ignore
+        )
     except UnplacedColumns as error:
         # The rows are here and the vocabulary is not, so this is the only
         # place that can say what the unknown columns hold. A refresh is the
@@ -554,7 +660,48 @@ def read_sheet(
         raise MojFormatError(str(error) + _what_those_columns_hold(iterator, error.columns))
 
     order = [dimensions[index] for index in sorted(dimensions)]
+
+    if (VIEW_COLUMN in order) != (views is not None):
+        raise MojFormatError(
+            f"{where}: the sheet has a {VIEW_COLUMN!r} column but no view was "
+            "asked for. Several views of the same prisoners are stacked in "
+            "one sheet and adding two of them together counts the prison "
+            "twice, so `views` in etl/moj_sources.py has to say which one to "
+            "read."
+            if views is None
+            else f"{where}: a view was asked for but the sheet has no "
+            f"{VIEW_COLUMN!r} column. Its columns are: "
+            + ", ".join(order)
+            + ". Check the workbook and update `views` in etl/moj_sources.py."
+        )
+    if views is not None:
+        if BREAKDOWN_COLUMN not in order:
+            raise MojFormatError(
+                f"{where}: the view {views.wanted!r} was asked for but the "
+                f"sheet has no breakdown column. Its columns are: "
+                + ", ".join(order)
+                + "."
+            )
+        if views.breakdown in order:
+            raise MojFormatError(
+                f"{where}: the view {views.wanted!r} breaks down by "
+                f"{views.breakdown!r} and the sheet already has a column of "
+                "that name. One of them would overwrite the other, so which "
+                "is which has to be settled before the sheet is read."
+            )
+        # From here the breakdown column is the dimension this view breaks
+        # down by, and the view column has done its work.
+        order = [
+            views.breakdown if name == BREAKDOWN_COLUMN else name
+            for name in order
+            if name != VIEW_COLUMN
+        ]
+
+    if measures:
+        order = order + ["measure"]
+
     summed_out = [name for name in order if name in SUMMED_OUT_DIMENSIONS]
+    views_seen: list[str] = []
 
     # Keyed by period and by the dimensions in header order, which is the same
     # order for every row of the sheet, so the key costs a tuple rather than a
@@ -568,7 +715,9 @@ def read_sheet(
             folded[bucket] = Record(
                 period=period,
                 period_label=label,
-                dimensions=values,
+                # Copied, because a sheet of measure columns reuses one row's
+                # values for every measure on it.
+                dimensions=dict(values),
                 value=value,
                 cells=1,
                 suppressed=1 if value is None else 0,
@@ -588,6 +737,14 @@ def read_sheet(
         if not any(values.values()):
             continue
 
+        if views is not None:
+            found = values.pop(VIEW_COLUMN)
+            if not matches_table(found, views.wanted):
+                if found and found not in views_seen and len(views_seen) < 20:
+                    views_seen.append(found)
+                continue
+            values[views.breakdown] = values.pop(BREAKDOWN_COLUMN)
+
         # After the emptiness test, which is about the published row, and
         # before the key is built, which is what does the adding together.
         for name in summed_out:
@@ -595,7 +752,7 @@ def read_sheet(
                 PUBLISHED_TOTAL if is_total(values[name]) else PART_OF_A_TOTAL
             )
 
-        if count_index is not None:
+        if count_index is not None or measures:
             parsed = parse_period(values.get("period", ""), period_kind)
             if not parsed:
                 raise MojFormatError(
@@ -603,14 +760,30 @@ def read_sheet(
                     f"period column held {values.get('period', '')!r}."
                 )
             period, label = parsed
-            add(
-                period,
-                label,
-                values,
-                read_count(
-                    cells[count_index], f"{where} row {row_number}", suppression
-                ),
-            )
+            if count_index is not None:
+                add(
+                    period,
+                    label,
+                    values,
+                    read_count(
+                        cells[count_index], f"{where} row {row_number}", suppression
+                    ),
+                )
+                continue
+            for index, measure_name in measures.items():
+                # One row, one record per measure column. `values` is reused
+                # and Record copies it.
+                values["measure"] = measure_name
+                add(
+                    period,
+                    label,
+                    values,
+                    read_count(
+                        cells[index],
+                        f"{where} row {row_number} {measure_name}",
+                        suppression,
+                    ),
+                )
             continue
 
         for index, (period, label) in periods.items():
@@ -624,6 +797,14 @@ def read_sheet(
             )
 
     if not folded:
+        if views is not None:
+            raise MojFormatError(
+                f"{where}: no row belongs to the view {views.wanted!r}. The "
+                "views in the sheet are: "
+                + (", ".join(repr(name) for name in views_seen) or "none at all")
+                + ". Update `views` in etl/moj_sources.py to one of them, and "
+                "check what its breakdown column holds before reading it."
+            )
         raise MojFormatError(f"{where}: the sheet carried headings but no data rows.")
     return list(folded.values())
 
@@ -674,7 +855,17 @@ def sheets_wanted(
 
 TOTAL_LABELS = {"", "all", "total", "all offences", "all ages", "all persons",
                 "persons", "both", "all sexes", "all types", "all establishments",
-                "england and wales", "total all offences"}
+                "england and wales", "total all offences",
+                # For the dimensions the outcomes archive publishes that no
+                # series reads. None of these spellings has been seen in these
+                # files, which publish a fact table for a pivot tool and may
+                # carry no total row at all. They are here because a total row
+                # read as a part is how a figure silently doubles, and the only
+                # other thing standing between that and the site is the
+                # reconciliation targets in etl/reconciliation_moj.yml.
+                "all police force areas", "all forces", "all force areas",
+                "all months", "all ethnicities", "all defendant types",
+                "all age ranges", "all age groups", "all defendants"}
 
 
 def is_total(value: str) -> bool:
@@ -722,7 +913,16 @@ def build_court_outcomes(records: list[Record], unused_measures: dict[str, int])
     carrying an unused dimension into the site would be four times the rows for
     nothing. The brief asks for sex, and sex is kept.
     """
-    for dimension in ("offence", "age_group", "sex"):
+    for dimension in (
+        "offence",
+        "age_group",
+        "sex",
+        "force",
+        "month",
+        "ethnicity",
+        "ethnicity_detailed",
+        "defendant_type",
+    ):
         records = drop_published_totals(records, dimension)
 
     # The sentence length band rule is applied only to the rows that carry a
@@ -910,22 +1110,74 @@ def _admission_kinds_for(sheet_name: str) -> tuple[str, ...]:
     )
 
 
-def _what_the_file_holds(read_sheets, path: Path) -> str:
-    """Every sheet or archive member in a file, for a failure message.
+def _what_the_file_holds(read_sheets, path: Path, values: bool = False) -> str:
+    """Every sheet or archive member in a file, with its headings.
 
     A workbook that fails on its first sheet says nothing about the rest of
     itself, and the archives the Ministry publishes hold several tables where
-    only one is wanted. Reading the names again costs a second open of a file
-    that has already failed, which is nothing next to the quarter of an hour a
-    refresh takes to say so.
+    only one is wanted. Reading the names again costs a second open of the
+    file, which is nothing next to the quarter of an hour a refresh takes to
+    say anything at all.
+
+    With `values`, a few of the figures or labels under each heading come too.
+    That is how the log says what the tables this reader passed over are made
+    of, which is the question a refresh otherwise leaves for the next one.
     """
     if not path.exists():
         return ""
     try:
-        names = [str(name) for name, _ in read_sheets(path)]
+        held = []
+        for name, rows in read_sheets(path):
+            held.append(f"  {name}: " + (_sheet_outline(rows, values) or "no headings"))
     except Exception as error:  # noqa: BLE001 - a diagnostic, not a decision
         return f"\n\n{path.name}: its sheets could not be listed either: {error}"
-    return f"\n\n{path.name} holds: {', '.join(names) or 'no sheet at all'}."
+    if not held:
+        return f"\n\n{path.name} holds no sheet at all."
+    return f"\n\n{path.name} holds:\n" + "\n".join(held)
+
+
+def _sheet_outline(
+    rows, values: bool, depth: int = 8, columns: int = 30, show: int = 3, under: int = 40
+) -> str:
+    """What a sheet this reader did not read is made of.
+
+    The outcomes archive holds three tables and only one is wanted. Which one
+    cannot be told from its name, and the names of its columns do not always
+    settle it either, so the headings come with a few of the values under them.
+    """
+    try:
+        headings: list[str] = []
+        for row_number, row in enumerate(rows):
+            if row_number >= depth:
+                return ""
+            cells = [text_of(cell).strip() for cell in row]
+            filled = [cell for cell in cells if cell]
+            if len(filled) >= 2:
+                headings = [cell for cell in cells][:columns]
+                break
+        else:
+            return ""
+        if not values:
+            return ", ".join(repr(cell) for cell in headings if cell)
+
+        seen: list[list[str]] = [[] for _ in headings]
+        for row_number, row in enumerate(rows):
+            if row_number >= under:
+                break
+            cells = list(row)
+            for index, _ in enumerate(headings):
+                if index >= len(cells):
+                    continue
+                value = text_of(cells[index]).strip()
+                if value and value not in seen[index] and len(seen[index]) < show:
+                    seen[index].append(value)
+        return "; ".join(
+            f"{heading!r} ({', '.join(repr(value) for value in seen[index]) or 'empty'})"
+            for index, heading in enumerate(headings)
+            if heading
+        )
+    except Exception:  # noqa: BLE001 - a diagnostic, not a decision
+        return ""
 
 
 def _read_file(
@@ -954,10 +1206,18 @@ def _read_file(
     wanted = tuple(entry.get("tables") or ())
     sheets_read: list[str] = []
 
+    # The manifest carries what a file is and where it came from. How to read
+    # it is a property of the series rather than of the download, so the view
+    # and the ignored columns are looked up from the descriptor by kind: a
+    # manifest written before either existed still reads.
+    source = SOURCES_BY_KIND.get(kind)
+    views = source.views if source else None
+    ignore = source.ignore if source else ()
+
     for sheet_name, rows in sheets_wanted(read_sheets, path, wanted):
         sheets_read.append(sheet_name)
         where = f"{entry['filename']} [{sheet_name}]"
-        records = read_sheet(rows, period_kind, where, suppression)
+        records = read_sheet(rows, period_kind, where, suppression, views, ignore)
         cells = sum(record.cells for record in records)
         log.append(f"{where}: {cells} published cells in {len(records)} combinations")
 
@@ -978,6 +1238,17 @@ def _read_file(
                 f"{where}: manifest kind {kind!r} is not one this reader "
                 "handles."
             )
+
+    if path.suffix.lower() == ".zip" and wanted:
+        # An archive of tables is a file whose members this reader chooses
+        # between, and the choice is the thing most likely to be wrong. So
+        # every run says what the members it passed over are made of, rather
+        # than leaving that to a failure a quarter of an hour into the next
+        # one.
+        log.append(
+            f"{entry['filename']}: read {', '.join(sheets_read)} of"
+            + _what_the_file_holds(read_sheets, path, values=True)
+        )
 
     return {
         "filename": entry["filename"],
