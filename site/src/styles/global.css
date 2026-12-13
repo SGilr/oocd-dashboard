@@ -696,7 +696,13 @@ td {
   white-space: nowrap;
 }
 
+/* Column headings wrap. The figures below them never do, because a number
+   broken across two lines is not a number, but the words above a column of
+   five digit numbers were setting that column 256 pixels wide and pushing the
+   table past the edge of its panel. A heading over two lines costs a few
+   pixels of height once. */
 thead th {
+  white-space: normal;
   position: sticky;
   top: 0;
   background: var(--surface-2);
